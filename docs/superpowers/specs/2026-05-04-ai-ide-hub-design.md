@@ -1009,7 +1009,11 @@ When the auto-improvement loop is built in V2, full request/response payloads wi
 
 **Command Palette** (`Cmd/Ctrl+K`): fuzzy search over docs + catalog + commands.
 
-Theme tokens: warm cream `#f7f6f2`, surface `#f9f8f5`, primary teal `#01696f`, Cabinet Grotesk + Satoshi font pair.
+**Theming requirements (visual specifics deferred to `ui-ux-pro-max` design phase):**
+- **Light mode** and **dark mode** both fully supported, switchable from Settings; respect OS preference by default.
+- Color palette and typography selection delegated to the design phase. Required outcomes: WCAG AA contrast in both modes, distinguishable focus rings, semantic color tokens (success / warning / error / info) usable by Doctor and Catalog severity badges.
+- Theme is implemented via CSS custom properties (`--color-*`, `--font-*`) so future custom themes plug in without code changes.
+- The HTML mockup at `Docs/ai-ide-hub-plan.html` is **reference, not requirement** — palette and typography there (warm cream + teal, Cabinet Grotesk + Satoshi) are one example of a working visual system, not a binding choice.
 
 ### 12.2 Security Model (Defense in Depth)
 
@@ -1174,6 +1178,7 @@ V1 is shippable when **all** of the following hold:
 23. Skills-Manager migration wizard: detects a test Skills-Manager installation and imports skills correctly.
 24. MCP event log: `mcp_events` table populates correctly on tool calls; 30-day cleanup job runs and removes expired rows.
 25. Telemetry stays local-only; no outbound upload in V1 binaries.
+26. Light mode and dark mode both fully implemented; toggle in Settings; respect OS preference by default; all UI surfaces pass WCAG AA contrast in both modes.
 
 ---
 
