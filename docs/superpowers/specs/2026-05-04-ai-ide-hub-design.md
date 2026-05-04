@@ -24,7 +24,7 @@ The AI IDE Hub is a cross-IDE **control plane** for AI development assets — sk
 
 The hub is built as a **Tauri 2 + React 19 + Rust** desktop app. It ships as cross-platform installers (`.msi`, `.dmg`, `.deb`/`.AppImage`/`.rpm`). Frontend uses Tailwind CSS v4, Radix UI primitives, and Monaco Editor. Backend is split into focused Rust crates: `registry`, `adapters`, `runtime`, `governance`, `shared`. Local state lives in SQLite via `sqlx`; secrets live in the OS keychain via the `keyring` crate; never on disk.
 
-V1 ships: 50 priority seed assets (full 250+ in V1.1), all 4 V1 IDE adapters, MCP runtime with a unified `localhost:7474/mcp` endpoint, Composio OAuth integration, Skill Creator v2 with cross-IDE compatibility layer, manual skill editing with Copy Skill workflow, in-app documentation, Doctor diagnostics with 30+ checks and extensive MCP auto-fixes, plugin SDK (WASM only), configurable token optimizer (lossless + structural), automatic app and module updates with rollback, and a CLI sibling (`hub` binary). The auto-improvement loop and compressive optimizer are V2.
+V1 ships: 50 priority seed assets (full 250+ in V1.1), all 4 V1 IDE adapters, **MCP configuration management** (read/write per-IDE MCP configs, inject credentials from keychain, verify server binaries are findable), **Install from URL/GitHub** flow that lets users add any manifest-compliant asset by pasting a repo URL, **"Installed Where" matrix view** showing asset×IDE coverage at a glance, **Export/Backup as ZIP** for manual safety nets, Composio OAuth integration that writes tokens into the right IDE configs, Skill Creator v2 with cross-IDE compatibility layer, manual skill editing with Copy Skill + Import from Clipboard workflow, in-app documentation, Doctor diagnostics with 30+ checks (covering MCP config validity, binary resolution, credential injection — with per-IDE health badges surfaced on Catalog filter chips), plugin SDK (WASM only, internal-first — no public sample repos in V1), token optimizer **lossless strategy only** (structural deferred to V1.1; compressive deferred to V2), eval harness **schema only** (running deferred to V2; V1 catalog uses static seed scores from manifests), automatic app and module updates with rollback, and a CLI sibling (`hub` binary). **Deferred to V1.1:** structural token optimizer, filesystem watcher for Skill Creator, public plugin SDK sample repos, webhook-template asset kind. **Deferred to V2:** the MCP process supervisor, unified `localhost:7474` endpoint, multiplexer, stdio transport, deadlock prevention, process health checks, MCP-response token optimization, eval harness execution, the auto-improvement loop, the compressive optimizer, and Local LLM Acceleration. See §21 for full V1.1 / V2 design.
 
 This is a **personal-first** project intended for eventual open-source release under MIT. V1 is single-user / single-machine. V2+ adds workspaces, sync, team governance, and the auto-improvement loop.
 
@@ -56,41 +56,50 @@ Solo developers who run two or more AI coding tools and want one place to discov
 
 - **Catalog**: browse, search, sort, filter 50 priority seed assets (full 250+ in V1.1) plus user-imported and user-authored ones.
 - **Install/uninstall**: one-click multi-target installation. Symlink-first; copy fallback. Each install verified by automated install-path test.
+- **Install from URL / GitHub** (§6.8): paste a Git repo URL or HTTPS manifest URL; hub clones, validates the manifest, registers the asset, optionally installs to selected targets. Same pipeline as seed asset import. Supports raw `git@`, `https://github.com/...`, `https://gist.github.com/...`, and direct `https://.../asset.yaml` URLs.
+- **"Installed Where" matrix view** (§12.1): a Control Plane sub-screen showing assets-on-rows × IDEs-on-columns, each cell green/red/yellow for installed / broken / not-installed. The visual proof of cross-IDE coverage.
+- **Export / Backup as ZIP** (§14.5): one button in Settings exports all installed assets, IDE config snapshots, the SQLite database, and the keychain reference index (without secret values) as a timestamped ZIP. Doubles as a manual rollback safety net before V2 cloud sync.
 - **Adapters for 4 IDE targets**: Claude Code, Codex, Antigravity, VS Code with Copilot.
-- **MCP runtime**: spawn, supervise, and restart MCP server processes; expose unified `localhost:7474/mcp` endpoint. Extensive robustness: deadlock prevention, zombie cleanup, port management, health monitoring, auto-restart with backoff. (See §6.6 for full pre-build design.)
-- **Composio integration**: OAuth across 250+ enterprise platforms.
-- **Skill Creator v2**: Claude-native skill execution + cross-IDE compatibility layer.
+- **MCP configuration management** (V1 scope, see §6.6): read each IDE's MCP config format and write server entries to it; inject keychain-stored credentials at config-write time; verify that declared MCP server binaries are actually installed and resolvable; surface config-validity issues in Doctor (correct JSON/TOML structure, no missing required fields, binary path resolves). The hub does **not** spawn or supervise MCP servers in V1 — each IDE continues to run its own.
+- **Composio integration**: OAuth across 250+ enterprise platforms; tokens go to keychain and are stamped into each enabled IDE's MCP config at write time.
+- **Skill Creator v2**: Claude-native skill execution + cross-IDE compatibility layer (Companion mode + Custom mode in Workbench). **No filesystem watcher in V1** — users use Copy Skill + Import from Clipboard for round-trip authoring.
 - **Manual skill editing**: Monaco editor in Workbench with frontmatter validator.
-- **Copy Skill workflow**: one-click clipboard copy of any skill for paste-into-IDE AI improvement.
-- **Doctor diagnostics**: 30+ built-in checks across IDE, MCP, Secrets, Filesystem, Network categories. Auto-fix where safe. Particularly deep MCP health coverage.
-- **Token optimizer**: lossless and structural strategies. Compressive strategy deferred to V2.
+- **Copy Skill + Import from Clipboard workflow**: one-click clipboard copy in any target's format; paste back through Import to update the registered version after AI improvement in the IDE.
+- **Doctor diagnostics**: 30+ built-in checks across IDE, MCP-config, Secrets, Filesystem, Network categories. Per-IDE health badges surface on Catalog filter chips so issues are visible during everyday browsing, not only on the Doctor tab. Auto-fix where safe.
+- **Token optimizer — lossless strategy only**: dedupe, whitespace normalization, comment stripping. Structural deferred to V1.1 alongside V2 supervisor (its primary payoff is intercepting MCP responses, which V1 can't do). Compressive deferred to V2 (depends on Local LLM Acceleration).
 - **In-app documentation**: MDX bundled in binary, command-palette searchable, deep-linked from Doctor.
-- **Plugin SDK**: five extension points, WASM format only (dylib deferred to V2), signed manifests, sample extensions.
-- **CLI sibling** (`hub` binary): `install`, `uninstall`, `list`, `doctor`, `mcp`, `evals`, `extensions` subcommands with `--json` output.
+- **Plugin SDK** — internal-first: five extension points, WASM format only (dylib deferred to V2), signed manifests. **Public sample-extension repos and `crates.io` publication are V1.1**, after the hub team has authored at least three production extensions through the SDK.
+- **CLI sibling** (`hub` binary): `install`, `uninstall`, `list`, `doctor`, `mcp`, `extensions`, `import`, `export` subcommands with `--json` output.
 - **Audit log + telemetry**: local, opt-in upload only in V2+.
-- **MCP event logging**: lightweight metadata only (not payload blobs). See §11.
-- **Auto-update system**: Tauri updater for the app binary; per-module update scheduling for assets, skills, MCP configs, and documentation. Rollback on failed update.
+- **Auto-update system**: Tauri updater for the app binary; per-module update scheduling for assets, skills, MCP configs, and documentation. Rollback on failed update. Manual ZIP export complements auto-update as a user-controlled safety net (§14.5).
 - **Conflict resolution**: explicit collision handling for MCP server names, skill IDs, and install paths.
 - **Skills-Manager migration wizard**: detect existing Skills-Manager installation and import state.
-- **Eval harnesses** (benchmarking only; auto-improvement loop is V2).
+- **Eval harness — schema only**: `eval_runs` table exists for V2 readiness; V1 catalog sort-by-eval-score and token-optimizer impact display use static `evals.composite_score` baked into seed asset manifests. No harness execution in V1.
+- **`HubError` enum with `#[non_exhaustive]`** from day one (see §4.4): all anticipated error variants — including ones whose corresponding subsystems (MCP supervisor, eval runner, compressive optimizer, sync) don't ship in V1 — are declared upfront so V1.1 / V2 additions are non-breaking for SDK consumers.
 
 ### 3.3 In Scope for V1.1 (follow-on milestone, ~6–8 weeks post-V1)
 
 - Remaining 6 IDE adapters: Cursor, Windsurf, Cline, RooCode, Claude Desktop, MS Copilot.
 - Full 250+ seed assets with complete install-path test coverage.
+- **Structural token optimizer**: section pruning, Progressive Disclosure, pagination — primarily targeting skill-load and prompt-pack chokepoints in V1.1; the MCP-response chokepoint becomes available when V2 supervisor lands.
+- **Filesystem watcher for Skill Creator**: cross-platform debounced watch on Claude Code skills directory; auto-detect and auto-import new/modified skills authored via Skill Creator v2 in Claude Code. Replaces the V1 manual Copy/Import round trip.
+- **Public Plugin SDK release**: `ai-ide-hub-sdk` published to `crates.io` at `0.1.0`, five public sample extension repos under `extensions-samples/`, full extension authoring docs.
+- **`webhook-template` asset kind**: n8n templates, Codex automations, custom webhook recipes. Adds Workbench editor templates and per-target adaptation logic.
 - Expanded Skill Creator cross-IDE compatibility (additional target formats).
 - Full install-path test matrix across all adapters × all platforms.
 
 ### 3.4 Out of Scope for V1/V1.1
 
-- Cloud sync across machines (V2).
-- Team workspaces and private registries (V2).
-- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2).
+- **MCP process supervision and unified endpoint** (V2 — see §21.2): spawning MCP servers, the `localhost:7474/mcp` multiplexer, stdio transport translation, deadlock prevention, zombie cleanup, health-monitoring loops with auto-restart, MCP-process Doctor checks (server alive, ping responsive), token optimizer interception of MCP responses. V1 manages MCP **configuration**; each IDE runs its own MCP servers as it does today.
+- Cloud sync across machines (V2 — see §21.7).
+- Team workspaces and private registries (V2 — see §21.8).
+- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2 — see §21.5).
+- **Local LLM Acceleration** — `LocalLlmProvider`, GGUF runtime, hardware detection, model downloads (V2 — see §21.3).
 - Hosted backend, billing, accounts (deferred indefinitely; OSS bias).
-- Mobile clients (V3 if at all).
-- Native dylib extensions (V2 with explicit user consent model).
-- Compressive token optimizer / LLMLingua-2-style compression (V2).
-- Integrated AI chat interface for testing skills (Skills-Manager's roadmap, not ours).
+- Mobile clients (V3 if at all — see §21.11).
+- Native dylib extensions (V2 with explicit user consent model — see §21.6).
+- Compressive token optimizer / LLMLingua-2-style compression (V2, depends on Local LLM Acceleration — see §21.4).
+- Integrated AI chat interface for testing skills (Skills-Manager's roadmap, not ours — see §21.11).
 
 ### 3.5 Non-Goals
 
@@ -113,13 +122,15 @@ Solo developers who run two or more AI coding tools and want one place to discov
 │  layer           Composio OAuth · Plugin signature verification  │
 │                  codex-plugin-scanner · Trust tiers              │
 ├──────────────────────────────────────────────────────────────────┤
-│  Runtime         MCP host · process supervisor · sandboxing      │
-│  layer           Eval harnesses (bench only) · Token optimizer   │
+│  Runtime         Eval harnesses (bench only) · Token optimizer   │
+│  layer           (skills/prompt-packs/context bundles only)      │
 │                  Webhook execution · local HTTP API              │
+│                  V2: McpHost supervisor + multiplexer (see §21.2)│
 ├──────────────────────────────────────────────────────────────────┤
 │  Adapter         Per-IDE install logic · path resolution         │
 │  layer           Symlink manager · format translation            │
-│                  Conflict resolution · copy fallback             │
+│                  MCP config read/write · binary verification     │
+│                  Credential injection · conflict resolution      │
 ├──────────────────────────────────────────────────────────────────┤
 │  Registry        SQLite catalog · manifest schema · versioning   │
 │  layer           Marketplace sources · content-addressed blobs   │
@@ -390,13 +401,23 @@ Migrations live under `src-tauri/crates/registry/migrations/` and are applied on
 pub trait IdeAdapter: Send + Sync {
     fn id(&self) -> &str;
     fn detect(&self) -> DetectionResult;
+
+    // Asset install/uninstall (skills, prompt packs, rules, etc.)
     fn install(&self, asset: &Asset, strategy: InstallStrategy) -> Result<InstallReport, AdapterError>;
     fn uninstall(&self, asset_id: &str) -> Result<(), AdapterError>;
     fn list_installed(&self) -> Vec<InstalledRef>;
     fn supported_kinds(&self) -> &[AssetKind];
     fn install_path(&self, kind: AssetKind) -> PathBuf;
     fn supports_symlinks(&self) -> bool;
-    fn adapt_asset(&self, asset: &Asset) -> Result<AdaptedAsset, AdapterError>; // format translation
+    fn adapt_asset(&self, asset: &Asset) -> Result<AdaptedAsset, AdapterError>;
+
+    // MCP config management (V1 scope — see §6.6)
+    fn mcp_config_path(&self) -> Option<PathBuf>;
+    fn read_mcp_config(&self) -> Result<McpConfig, AdapterError>;
+    fn write_mcp_server(&self, server: &McpServerEntry) -> Result<(), AdapterError>;
+    fn remove_mcp_server(&self, server_id: &str) -> Result<(), AdapterError>;
+    fn list_mcp_servers(&self) -> Result<Vec<McpServerEntry>, AdapterError>;
+    fn verify_mcp_binary(&self, server: &McpServerEntry) -> Result<BinaryVerification, AdapterError>;
 }
 
 pub enum InstallStrategy {
@@ -404,7 +425,39 @@ pub enum InstallStrategy {
     Copy,
     Auto,   // try Symlink, fall back to Copy on any error
 }
+
+/// Forward-compatible MCP server entry. V1 only writes/reads `Stdio`
+/// transports; `Http` and `Sse` variants are stubbed for V2 supervisor
+/// (§21.2) which will let any IDE point at the hub's unified endpoint.
+pub struct McpServerEntry {
+    pub id: String,                    // namespace, e.g. "github", "firecrawl"
+    pub asset_id: Option<String>,      // hub asset that registered this server
+    pub transport: McpTransport,
+    pub env_refs: Vec<KeychainRef>,    // names of secrets to inject at write time
+}
+
+pub enum McpTransport {
+    /// V1: each IDE points at its own local server binary.
+    Stdio {
+        command: PathBuf,
+        args: Vec<String>,
+        cwd: Option<PathBuf>,
+    },
+    // V2: IDEs point at the hub's unified endpoint instead of the binary directly.
+    // See §21.2.
+    // Http { url: String, headers: HashMap<String, String> },
+    // Sse  { url: String, headers: HashMap<String, String> },
+}
+
+pub struct BinaryVerification {
+    pub resolved_path: Option<PathBuf>,
+    pub executable: bool,
+    pub version: Option<String>,
+    pub issues: Vec<String>,
+}
 ```
+
+The `McpTransport` enum is single-variant in V1 but designed to expand to `Http` / `Sse` in V2 without breaking the trait signature. The `// V2:` comments in the enum body are the marker convention from §21.1.
 
 **V1 implementations:** `ClaudeCode`, `Codex`, `Antigravity`, `VSCodeCopilot`.
 
@@ -513,151 +566,122 @@ JSON-driven matrix under `tests/install-paths/`. One file per `(asset, target, p
 
 `Doctor::verify_install` runs the `smoke` tier at runtime. CI gates on `smoke` for PRs and `extended` for main branch merges.
 
-### 6.6 MCP Runtime — Pre-Build Robustness Design
+### 6.6 MCP Configuration Management
 
-This section contains the full architectural design for `runtime::mcp::McpHost`, completed before implementation to minimize debugging during build. The unified MCP endpoint is the highest-complexity V1 subsystem.
+V1 manages MCP **configuration**: it reads each IDE's MCP config file, writes server entries with credential injection, verifies the declared server binaries exist and are executable, and surfaces issues in Doctor. The hub does **not** spawn or supervise MCP servers in V1; each IDE continues to launch its own. The MCP process supervisor and unified endpoint are a V2 capability — see §21.2 for full design.
 
-#### 6.6.1 Topology
+The user-facing story: *"The hub configures your MCP servers so you don't do it in four places. Each IDE still runs its own."* This is a complete feature on its own, addressing the §2 pain point ("Re-configuring the same MCP servers inside every tool's settings").
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  McpHost  (Tokio async supervisor)                          │
-│                                                             │
-│  HTTP/SSE server at localhost:[PORT]/mcp                    │
-│  (default 7474, configurable, port-fallback list)           │
-│                                                             │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
-│  │ ServerState  │  │ ServerState  │  │  ServerState     │  │
-│  │ github       │  │ firecrawl    │  │  composio        │  │
-│  │ stdio child  │  │ stdio child  │  │  stdio child     │  │
-│  │ request queue│  │ request queue│  │  request queue   │  │
-│  └──────────────┘  └──────────────┘  └──────────────────┘  │
-└─────────────────────────────────────────────────────────────┘
-        ▲                ▲                  ▲
-        │                │                  │
-   IDE Client A      IDE Client B      IDE Client C
-  (Claude Code)      (Codex)          (VS Code Copilot)
-```
+#### 6.6.1 Per-IDE Config Formats
 
-Each MCP server has exactly one `ServerState` instance managing its child process, request queue, and health state. IDE clients connect to the HTTP/SSE endpoint; `McpHost` routes requests by tool namespace and multiplexes responses back.
+V1 adapters know each IDE's MCP config format and well-known location:
 
-#### 6.6.2 Tool Namespacing
+| IDE | Config file | Format | Notes |
+|---|---|---|---|
+| Claude Code | `~/.claude/mcp_servers.json` (or `~/.claude/config.json` `mcpServers` key) | JSON | Stdio-only entries |
+| VS Code Copilot | `.vscode/mcp.json` (workspace) and `~/.vscode/mcp.json` (user) | JSON | Workspace overrides user |
+| Codex | `~/.codex/config.toml` `[mcp.servers.<id>]` sections | TOML | New format as of Codex CLI updates |
+| Antigravity | `~/.gemini/antigravity/mcp_servers.json` (subject to confirmation per §6.1 Antigravity note) | JSON | |
 
-All registered MCP tools are namespaced by server ID: `github/create_issue`, `firecrawl/scrape`, etc. The hub presents the full namespaced list to IDE clients. On incoming tool call:
+Each adapter implements `read_mcp_config()`, `write_mcp_server()`, `remove_mcp_server()`, and `list_mcp_servers()` against its own format. The internal canonical type is `McpServerEntry` (§6.1); adapters translate to and from native format.
 
-1. Parse `tool_name` field; split on first `/` → `(server_id, local_tool_name)`.
-2. Enqueue request on `server_id`'s request queue.
-3. Strip namespace prefix; forward `local_tool_name` to the child process.
-4. Attach original `session_id + request_id`; await response.
-5. Return to originating IDE client.
+#### 6.6.2 Write Pipeline
 
-If no namespace separator is present, attempt disambiguation by scanning registered tool names. If ambiguous (two servers offer the same tool name), return a structured error listing the conflicting server IDs.
-
-#### 6.6.3 Process Lifecycle
-
-```rust
-pub struct ServerState {
-    pub id: String,
-    pub status: Arc<RwLock<ServerStatus>>,     // alive | restarting | failed | disabled
-    pub child: Arc<Mutex<Option<Child>>>,
-    pub request_tx: mpsc::Sender<McpRequest>,
-    pub health: Arc<AtomicU8>,
-    pub restart_count: Arc<AtomicU32>,
-    pub last_crash: Arc<Mutex<Option<Instant>>>,
-}
-```
-
-**Spawn sequence:**
-1. Resolve binary path from asset manifest.
-2. Inject only the env vars declared in `requires.secrets`; use keychain refs to read actual values at spawn time.
-3. Set working directory to asset directory (never the hub's own directory).
-4. Spawn with `stdin`, `stdout`, `stderr` all piped.
-5. Launch three Tokio tasks per server: `stdin_writer`, `stdout_reader`, `stderr_logger`.
-6. Register in `McpHost.servers` map.
-
-**Shutdown sequence (graceful + forced):**
-1. Send MCP `shutdown` notification.
-2. Close stdin pipe.
-3. Wait up to 3 seconds for clean exit.
-4. If still alive: send `SIGTERM` (Unix) / `TerminateProcess` (Windows).
-5. Wait 1 second.
-6. If still alive: `SIGKILL` / `TerminateProcess` with force flag.
-7. Call `waitpid` to reap zombie.
-8. On hub crash or unexpected exit: at next startup, scan for orphaned PIDs from the previous session (stored in `config.toml`); kill any survivors.
-
-#### 6.6.4 Deadlock Prevention
-
-The primary deadlock risk: a child process stops reading its stdin while the hub is blocked trying to write to it, while the child's stdout is full because nobody is reading it.
-
-Mitigations:
-- `stdin_writer` and `stdout_reader` run as **independent Tokio tasks** with no shared locks.
-- `stdin_writer` uses `tokio::time::timeout(Duration::from_secs(5), ...)` on every write. On timeout: log to Doctor, mark server `restarting`, trigger restart.
-- `stdout_reader` uses a bounded internal buffer (1MB). If buffer fills without the client consuming it: log warning, discard oldest data, emit a `context_overflow` event to Doctor.
-- Never hold a mutex while awaiting a read or write.
-
-#### 6.6.5 Health Monitoring
+When the user installs an MCP server via the catalog, or edits one in the Control Plane → MCP tab:
 
 ```
-Every 30 seconds:
-  for each server with status == alive:
-    send MCP ping
-    if no pong within 5 seconds:
-      mark status = unresponsive
-      increment restart_count
-      if restart_count <= 5:
-        schedule restart with backoff: 1s, 2s, 4s, 8s, 16s
-      else:
-        mark status = failed
-        emit Doctor error: "MCP server {id} failed 5 restart attempts"
-        surface to system tray
+1. Parse the asset manifest's MCP server declarations.
+2. For each target IDE the user has selected:
+     a. Resolve binary path:
+          - Try $PATH lookup
+          - Try platform-specific install paths (e.g., npm global, pip user)
+          - Try the asset's bundled bin/ directory
+     b. Verify the binary is executable; capture version if --version succeeds.
+     c. Resolve env_refs (KeychainRef list) into concrete env values from
+        the OS keychain (read at write-time, NOT stored in the IDE config).
+     d. Compose an McpServerEntry { id, transport: Stdio { command, args, cwd }, env: <resolved> }.
+     e. Call adapter.write_mcp_server(entry):
+          - Read existing config (preserve unrelated entries verbatim).
+          - Merge the new entry under the server's id, overwriting any prior version.
+          - Write back atomically (write-temp-then-rename) with permission preservation.
+          - Surface conflict if a different asset already owns this id (see §6.3).
+3. Record the install in `installations` (kind = mcp-server, target = <ide>, status = installed).
+4. Emit audit_log entry { action = mcp_write, subject = <ide>:<server_id> }.
 ```
 
-On restart: `restart_count` resets if the server stays alive for >60 seconds after restart (indicates the earlier crash was transient). Persistent failure keeps the count and eventually surfaces as a persistent Doctor error.
+The keychain read happens at **write time**, not at every IDE launch. This is a deliberate trade-off: the secret lands in the IDE's config file (typically with user-only permissions, like `~/.claude/mcp_servers.json` mode 0600 on macOS/Linux), which is no worse than the user manually editing in the secret. Without process supervision, the hub cannot intercept the IDE→server connection to inject secrets at runtime; that becomes possible only when V2 supervisor lands.
 
-#### 6.6.6 Port Management
+> **Doctor warns** if any IDE config containing injected secrets has world-readable permissions. Auto-fix: chmod the file to user-only.
 
-1. Attempt to bind `localhost:7474`.
-2. If port is taken: try 7475, 7476, 7477, 7478.
-3. If all fail: surface configuration error with instructions to free a port.
-4. On successful bind: write `{ "mcp_port": NNNN }` to `config.toml`.
-5. UI Control Plane → MCP tab displays the current port with a copy button.
-6. On port change (user triggered): restart McpHost; notify user to update IDE MCP configs.
+#### 6.6.3 Read / List
 
-**Doctor check:** verify `localhost:[PORT]/mcp` responds to HTTP OPTIONS within 2 seconds. Auto-fix: restart McpHost.
+`adapter.list_mcp_servers()` returns the current contents of the IDE's config — including entries the hub didn't write. The Control Plane → MCP tab displays:
 
-#### 6.6.7 Large Response Handling
+- Servers the hub installed (full metadata, install controls)
+- Servers the hub didn't install ("foreign" — read-only display, "Adopt into Hub" button to bring them under management)
 
-MCP tool responses passing through McpHost are checked against a 50KB size threshold:
+This matters: users with existing MCP setups don't lose them when they install the hub. The hub becomes additive, not replacing.
 
-1. If response ≤ 50KB: forward as-is.
-2. If response > 50KB and token optimizer is enabled: run through structural optimizer before forwarding. Log `optimization_applied` event.
-3. If response > 50KB and optimizer is disabled: truncate at 50KB with appended message: `[Response truncated at 50KB. Enable Token Optimizer or paginate with tool parameter page=N]`.
-4. If response contains binary or base64 data: extract to blob store; replace with a reference URL `hub://blobs/<sha256>`.
+#### 6.6.4 Binary Verification
 
-#### 6.6.8 Session Management
+`adapter.verify_mcp_binary(entry)` returns `BinaryVerification` (§6.1) with:
 
-Each IDE client connection receives a UUID session ID on first connect (stored in memory only, not persisted). Session IDs appear in `mcp_events` log for correlation during debugging. Sessions are stateless by default; server-sent MCP subscriptions (if any server uses them) carry the session ID in the subscription record.
+- `resolved_path` — actual path on disk after $PATH/install-path search; `None` if not found.
+- `executable` — file is executable for the current user.
+- `version` — stdout of `<binary> --version` if it succeeds; ignored on failure.
+- `issues` — list of human-readable problems (e.g., "binary found but not executable", "version mismatch with manifest declared version").
 
-#### 6.6.9 Authentication (V1)
+Verification runs at install-time, on-demand from Doctor, and on Doctor's 30-minute background pass. Issues surface in the MCP control plane and trigger Doctor warnings.
 
-No authentication required by default for `localhost` connections. Optional: generate a random bearer token at hub startup, stored only in memory; enable via Settings → MCP → Require local auth token. V2 adds proper auth for remote/team access.
+#### 6.6.5 Composio Integration in V1
 
-#### 6.6.10 Error Propagation
+A single **Connect with Composio** button in Settings handles the OAuth flow:
 
-All MCP errors are wrapped in a structured `HubMcpError`:
-
-```rust
-pub struct HubMcpError {
-    pub server_id: String,
-    pub tool_name: String,
-    pub error_code: McpErrorCode,   // timeout | crash | not_found | namespace_conflict | ...
-    pub human_message: String,
-    pub raw_error: Option<String>,
-    pub doctor_check_id: Option<String>, // deep-links to Doctor auto-fix
-}
+```
+1. User clicks Connect → opens browser to Composio's OAuth start URL.
+2. User completes consent in browser.
+3. Composio redirects to localhost callback with auth code.
+4. Hub exchanges auth code for session token.
+5. Token written to keychain under `composio.session`.
+6. Hub iterates over installed MCP server configs that declare
+   `requires.secrets: [composio.session]`:
+     - For each (asset_id, target) pair, re-run write pipeline (§6.6.2)
+       with the new token.
+   - Audit log records the mass re-write as a single `composio_token_rotated`
+     event with the list of updated configs.
 ```
 
-Errors are returned to the IDE as valid MCP error responses with the `human_message` in the `message` field and the `doctor_check_id` in `data`. IDE can display "Check Hub Doctor for details."
+When the Composio token expires, Doctor catches the next failed verify (Composio `/me` call) and offers a one-click **Re-Connect with Composio** that repeats steps 1-6.
+
+#### 6.6.6 Forward Compatibility for V2 Supervisor
+
+The trait surface and `McpServerEntry` shape are designed so V2 can add the unified endpoint without breaking V1 callers:
+
+- **`McpTransport`** is a single-variant V1 enum (`Stdio`) with `Http` / `Sse` variants stubbed (§6.1). When V2 lands, the same `write_mcp_server()` signature accepts entries that point IDEs at the hub's `localhost:7474` endpoint instead of the binary directly.
+- **`env_refs`** are stored as keychain references in `McpServerEntry`, not as resolved secrets. V1 resolves at write time; V2 supervisor resolves at process-spawn time. Same data model both ways.
+- **Adapter responsibility** stays bounded: the adapter never spawns or talks to MCP servers, in either V1 or V2. In V1 the IDE talks to the binary directly. In V2 the IDE talks to McpHost which talks to the binary. The adapter's job is only ever to write the right config.
+
+This means the V2 supervisor can be a strict addition: a new `crates/runtime/mcp/` module, a new "use unified endpoint" toggle in Settings, and the existing `McpTransport` enum gains used variants. No existing call sites change.
+
+#### 6.6.7 V1 Doctor Checks for MCP Config
+
+(See §9 for full Doctor coverage; these are the V1 MCP-specific checks.)
+
+- Each IDE's MCP config file exists and is parseable as JSON/TOML.
+- No required fields are missing per the IDE's MCP schema.
+- Every server entry's binary resolves and is executable.
+- Every secret reference in `env_refs` resolves to a value in the keychain.
+- The Composio session token is not expired (check `expires_at` metadata stored alongside the keychain ref, without decrypting the secret itself).
+- File permissions on configs containing secrets are user-only.
+- No two servers across the same IDE's config use the same id (collision sanity check in case of manual editing outside the hub).
+
+Auto-fixes V1:
+- Re-run write pipeline to repair a malformed entry.
+- Re-resolve binary path if `which` discovers it in a new location after a $PATH change.
+- Chmod permissions to user-only.
+- Re-trigger Composio OAuth on expired token.
+
+V2 adds process-health auto-fixes (restart server, kill zombies, port re-bind) — see §21.2.
 
 ### 6.7 Secrets and Composio
 
@@ -1209,14 +1233,20 @@ V1 is shippable when **all** of the following hold:
 
 ### 17.3 Explicit Non-Scope (Anti-Scope-Creep)
 
-- Cloud sync, team workspaces, hosted backend (V2 — see §21.6, §21.7).
-- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2 — see §21.4).
-- Native dylib extensions (V2 with explicit user consent — see §21.5).
-- Compressive token optimizer (V2 after Local LLM Acceleration lands — see §21.2, §21.3).
-- Local LLM Acceleration — `LocalLlmProvider`, GGUF runtime, hardware detection, model downloads, semantic catalog search, LLM-assisted Doctor / conflict resolution / IDE adaptation (V2 — see §21.2).
-- Cloud telemetry opt-in upload (V2 — see §21.8).
-- Mobile clients (V3+ — see §21.10).
-- Integrated AI chat interface for testing skills (out of scope — see §21.10).
+- **MCP process supervision and unified endpoint** (V2 — see §21.2): the McpHost supervisor, multiplexer, stdio transport, deadlock prevention, zombie cleanup, health monitoring, MCP-process Doctor checks, MCP-response token-optimizer interception. V1 manages MCP **configuration**; each IDE runs its own servers.
+- **Local LLM Acceleration** — `LocalLlmProvider`, GGUF runtime, hardware detection, model downloads (V2 — see §21.3).
+- Compressive token optimizer (V2, depends on Local LLM Acceleration — see §21.4).
+- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2 — see §21.5).
+- Native dylib extensions (V2 with explicit user consent — see §21.6).
+- Cloud sync, team workspaces, hosted backend (V2 — see §21.7, §21.8).
+- Cloud telemetry opt-in upload (V2 — see §21.9).
+- **Structural token optimizer** (V1.1 — see §21.10.4).
+- **Filesystem watcher for Skill Creator** (V1.1 — see §21.10.5).
+- **Public Plugin SDK sample repos and crates.io publication** (V1.1 — see §21.10.6).
+- **`webhook-template` asset kind** (V1.1 — see §21.10.7).
+- **Eval harness execution** — V1 ships schema only; V1 catalog uses static seed scores. Running deferred to V2.
+- Mobile clients (V3+ — see §21.11).
+- Integrated AI chat interface for testing skills (out of scope — see §21.11).
 - Replacing any IDE's own UI.
 - Becoming a model gateway / API router.
 
@@ -1311,7 +1341,146 @@ For configuration files (`Cargo.toml`, `tauri.conf.json`):
 
 ---
 
-### 21.2 Local LLM Acceleration
+### 21.2 MCP Process Supervisor and Unified Endpoint
+
+**Status:** Deferred from V1. V1 ships **MCP configuration management only** (§6.6) — read/write IDE configs, inject credentials, verify binaries. V2 adds the actual host that spawns and supervises MCP servers and exposes a single unified endpoint that all IDEs can point at.
+
+**Rationale for deferral:**
+- Highest-complexity V1 subsystem per Gemini 3.1 evaluation: stdio↔HTTP/SSE translation, deadlock prevention, zombie cleanup, port management, namespace conflict resolution. "Notoriously difficult to build robustly."
+- V1 config-management half delivers the user-facing pain relief on its own ("don't configure MCPs in 4 places"). Process supervision is a strict upgrade, not a fix for something broken.
+- Forward-compatible types in V1 (`McpTransport::Stdio` with `Http`/`Sse` stubbed; `McpServerEntry` with keychain refs not resolved values) mean V2 lands as a strict addition, not a breaking change.
+
+**Topology (V2):**
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  McpHost  (Tokio async supervisor)                          │
+│                                                             │
+│  HTTP/SSE server at localhost:[PORT]/mcp                    │
+│  (default 7474, configurable, port-fallback list)           │
+│                                                             │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │ ServerState  │  │ ServerState  │  │  ServerState     │  │
+│  │ github       │  │ firecrawl    │  │  composio        │  │
+│  │ stdio child  │  │ stdio child  │  │  stdio child     │  │
+│  │ request queue│  │ request queue│  │  request queue   │  │
+│  └──────────────┘  └──────────────┘  └──────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+        ▲                ▲                  ▲
+        │                │                  │
+   IDE Client A      IDE Client B      IDE Client C
+  (Claude Code)      (Codex)          (VS Code Copilot)
+```
+
+Each MCP server has exactly one `ServerState` instance managing its child process, request queue, and health state. IDE clients connect to the HTTP/SSE endpoint; `McpHost` routes requests by tool namespace and multiplexes responses back.
+
+**Tool namespacing (V2):**
+
+All registered MCP tools are namespaced by server ID: `github/create_issue`, `firecrawl/scrape`, etc. On incoming tool call:
+
+1. Parse `tool_name` field; split on first `/` → `(server_id, local_tool_name)`.
+2. Enqueue request on `server_id`'s request queue.
+3. Strip namespace prefix; forward `local_tool_name` to the child process.
+4. Attach original `session_id + request_id`; await response.
+5. Return to originating IDE client.
+
+If no namespace separator is present, attempt disambiguation by scanning registered tool names. If ambiguous, return a structured error listing the conflicting server IDs.
+
+**Process lifecycle (V2):**
+
+```rust
+pub struct ServerState {
+    pub id: String,
+    pub status: Arc<RwLock<ServerStatus>>,     // alive | restarting | failed | disabled
+    pub child: Arc<Mutex<Option<Child>>>,
+    pub request_tx: mpsc::Sender<McpRequest>,
+    pub health: Arc<AtomicU8>,
+    pub restart_count: Arc<AtomicU32>,
+    pub last_crash: Arc<Mutex<Option<Instant>>>,
+}
+```
+
+Spawn sequence: resolve binary, inject only declared env vars (read keychain at spawn time), set working directory to asset directory, spawn with all stdio piped, launch independent Tokio tasks (`stdin_writer`, `stdout_reader`, `stderr_logger`), register in `McpHost.servers`.
+
+Shutdown sequence: send MCP `shutdown` notification → close stdin → wait 3s → SIGTERM → wait 1s → SIGKILL → `waitpid` for zombie reap. On hub crash: scan for orphaned PIDs from previous session at next startup; kill survivors.
+
+**Deadlock prevention (V2):**
+
+Primary risk: child stops reading stdin while hub blocks writing; child's stdout fills because nobody's reading.
+
+Mitigations:
+- `stdin_writer` and `stdout_reader` run as independent Tokio tasks with no shared locks.
+- `stdin_writer` uses `tokio::time::timeout(5s)` on every write. On timeout: log to Doctor, mark server `restarting`, trigger restart.
+- `stdout_reader` uses bounded 1MB internal buffer. If buffer fills without consumption: log warning, discard oldest, emit `context_overflow` event to Doctor.
+- Never hold a mutex while awaiting a read or write.
+
+**Health monitoring (V2):**
+
+Every 30 seconds for each `alive` server: send MCP ping; if no pong within 5s, mark `unresponsive`, increment restart count, schedule restart with exponential backoff (1s, 2s, 4s, 8s, 16s up to 5 attempts). After 5 failures: mark `failed`, emit Doctor error, surface to system tray. `restart_count` resets if server stays alive >60s after restart.
+
+**Port management (V2):**
+
+Try `localhost:7474`, fallback to 7475-7478, surface error if all taken. Write chosen port to `config.toml` under `mcp_port`. Control Plane → MCP tab displays current port with copy button. Doctor verifies endpoint responds to OPTIONS within 2s.
+
+**Large response handling (V2):**
+
+Responses passing through McpHost checked against 50KB threshold:
+- ≤ 50KB: forward as-is.
+- \> 50KB and structural optimizer enabled: run through optimizer (the primary use case for the structural strategy that V1.1 ships).
+- \> 50KB and optimizer disabled: truncate at 50KB with truncation marker.
+- Binary/base64 data: extract to blob store; replace with `hub://blobs/<sha256>` reference.
+
+**Session management (V2):**
+
+Each IDE client connection gets a UUID session ID at first connect (memory only). Sessions appear in `mcp_events` log for debugging correlation. Sessions stateless by default; server-sent subscriptions carry session ID.
+
+**Authentication (V2):**
+
+No auth required for `localhost` connections by default. Optional: random bearer token at startup, memory only, enable via Settings → MCP → Require local auth token.
+
+**Error propagation (V2):**
+
+```rust
+pub struct HubMcpError {
+    pub server_id: String,
+    pub tool_name: String,
+    pub error_code: McpErrorCode,
+    pub human_message: String,
+    pub raw_error: Option<String>,
+    pub doctor_check_id: Option<String>,
+}
+```
+
+Errors returned to IDE as valid MCP error responses with `human_message` in `message` and `doctor_check_id` in `data`. IDE displays "Check Hub Doctor for details."
+
+**MCP event log activation (V2):**
+
+The `mcp_events` table (declared but unused in V1) becomes populated when V2 supervisor lands. Schema is V1; rows start landing in V2.
+
+**V1 marker locations (added during writing-plans phase):**
+
+- `src-tauri/crates/runtime/mod.rs` — module exports include `// V2: pub mod mcp;` stub.
+- `src-tauri/crates/runtime/src/lib.rs` — `RuntimeContext` struct includes `// V2: pub mcp_host: Option<Arc<McpHost>>` field.
+- `src-tauri/crates/shared/src/error.rs` — `HubError::Mcp(HubMcpError)` variant declared `#[non_exhaustive]` per §4.4.
+- `src-tauri/crates/adapters/src/lib.rs` — `McpTransport::Http` and `McpTransport::Sse` variants commented with `// V2:`.
+- `src/routes/control-plane/Mcp.tsx` — V1 shows configuration view; V2 adds runtime tab.
+
+**Acceptance criteria (V2):**
+
+- McpHost spawns and supervises Composio, Firecrawl, Playwright, E2B, GitHub, Figma simultaneously.
+- Unified endpoint at `localhost:[PORT]/mcp` responds correctly to MCP protocol.
+- Survives: server crash + auto-restart, concurrent requests from two IDE clients, deliberately deadlocked server (detected and restarted within 10 seconds), port conflict (fallback to next port).
+- Doctor reports correct health status for all MCP runtime checks after each failure scenario.
+- Token optimizer's MCP-response chokepoint becomes active (intercepts and applies structural strategy when enabled).
+
+**Dependencies:**
+
+- §21.5 (Local LLM Acceleration) is independent — supervisor doesn't need an LLM.
+- §21.4 (Compressive optimizer) gains MCP-response chokepoint when this lands.
+
+---
+
+### 21.3 Local LLM Acceleration
 
 **Status:** Deferred from V1. Architecturally absent (no trait, no SDK extension hook, no UI). V1 ships pure deterministic logic everywhere this would integrate.
 
@@ -1436,7 +1605,7 @@ GPU detection: NVIDIA via `nvidia-smi` and `CUDA_VISIBLE_DEVICES`; AMD via `rocm
 
 ---
 
-### 21.3 Compressive Token Optimizer
+### 21.4 Compressive Token Optimizer
 
 **Status:** Stubbed in V1 (strategy registered but returns "requires LLM provider" error). Becomes functional when §21.2 lands.
 
@@ -1480,7 +1649,7 @@ impl OptimizationStrategy for CompressiveStrategy<'_> {
 
 ---
 
-### 21.4 Auto-Improvement Loop
+### 21.5 Auto-Improvement Loop
 
 **Status:** Deferred. Eval harness ships in V1 (benchmarking-only); candidate generation, sandboxing, and approval gating are V2.
 
@@ -1533,7 +1702,7 @@ Audit Log
 
 ---
 
-### 21.5 Native Dylib Extensions
+### 21.6 Native Dylib Extensions
 
 **Status:** Deferred. V1 supports WASM extensions only.
 
@@ -1557,7 +1726,7 @@ Audit Log
 
 ---
 
-### 21.6 Cloud Sync Across Machines
+### 21.7 Cloud Sync Across Machines
 
 **Status:** Deferred. V1 is single-user / single-machine.
 
@@ -1586,7 +1755,7 @@ Audit Log
 
 ---
 
-### 21.7 Team Workspaces & Private Registries
+### 21.8 Team Workspaces & Private Registries
 
 **Status:** Deferred. V1 is single-user.
 
@@ -1614,7 +1783,7 @@ Audit Log
 
 ---
 
-### 21.8 Cloud Telemetry Opt-in Upload
+### 21.9 Cloud Telemetry Opt-in Upload
 
 **Status:** Deferred. V1 telemetry is local-only.
 
@@ -1636,7 +1805,7 @@ Audit Log
 
 ---
 
-### 21.9 V1.1 Items
+### 21.10 V1.1 Items
 
 These are *not* V2; they are the V1.1 follow-on milestone (~6-8 weeks post-V1).
 
@@ -1658,9 +1827,53 @@ V1 runs smoke tier in CI; V1.1 enables extended tier on every PR and full tier n
 
 **V1 marker:** `.github/workflows/test.yml` — extended tier currently runs nightly-only.
 
+#### 21.9.4 Structural Token Optimizer
+
+Section pruning by relevance scoring, pagination, Progressive Disclosure for skills. Targets the skill-load and prompt-pack chokepoints in V1.1; the MCP-response chokepoint becomes available when V2 supervisor (§21.2) lands.
+
+**V1 marker:** `src-tauri/crates/runtime/optimizer/mod.rs` — strategy registry has `// V1.1: Structural` placeholder.
+
+**Acceptance criteria (V1.1):**
+- Structural strategy reduces tokens 30-60% on representative skill loads.
+- Per-asset `optimizer_max_level: structural` cap enforced.
+- Eval delta against benchmarks shows < 5% accuracy regression at default aggressiveness.
+
+#### 21.9.5 Filesystem Watcher for Skill Creator v2
+
+Cross-platform debounced filesystem watcher on Claude Code's skills directory (and OS equivalents) that auto-detects skills authored via Skill Creator v2 in Claude Code, validates them, and offers cross-IDE installation. Replaces the V1 manual Copy/Import round trip.
+
+**Why deferred from V1:** cross-platform filesystem event handling has fiddly edge cases (debouncing, permission handling, symlink traversal, atomic-write detection). The manual Copy Skill + Import from Clipboard workflow in §7.2 achieves the same outcome with zero background complexity — well-suited for V1's "validate the loop first" stance.
+
+**V1 marker:** `src-tauri/crates/runtime/skill_creator.rs` — `// V1.1: Filesystem watcher` placeholder.
+
+**Acceptance criteria (V1.1):**
+- Watcher detects new and modified skill files within 2 seconds across all V1.1 IDE targets.
+- Debouncing prevents duplicate import events for the same change.
+- Symlink traversal does not infinite-loop.
+- All changes log to `audit_log` with source `watcher`.
+
+#### 21.9.6 Public Plugin SDK Sample Repos
+
+V1 develops the SDK internally and uses it to author the hub's own first three production extensions before any public exposure. V1.1 publishes:
+
+- `ai-ide-hub-sdk` to `crates.io` at `0.1.0` with experimental labeling.
+- Five sample extension repos under `extensions-samples/<name>/`, one per extension point (`adapter`, `marketplace-source`, `asset-kind`, `eval-harness`, `runtime`).
+- Full extension authoring docs in `docs/extensions/`.
+- Stability commitment language in `docs/extensions/stability.md`.
+
+**Why deferred from V1:** The user explicitly chose internal-first to avoid publishing an API that breaks community extensions before the design is validated. Publishing before stability removes ~1-2 weeks of documentation polish and sample-maintenance cost from V1's critical path.
+
+**V1 marker:** `src-tauri/crates/sdk/Cargo.toml` — `publish = false` with `# V1.1: change to true after 3 internal extensions ship`.
+
+#### 21.9.7 `webhook-template` Asset Kind
+
+n8n templates, Codex automations, custom webhook recipes. Adds Workbench editor templates and per-target adaptation logic. V1's nine asset kinds (skill / mcp-server / prompt-pack / ide-rule / agent / script / policy-pack / agents-md / extension) cover daily-use cases; webhooks are legitimate but lower-urgency.
+
+**V1 marker:** `src-tauri/crates/shared/src/asset.rs` — `AssetKind::WebhookTemplate` declared but registered handlers return `Err(NotSupportedV1)`.
+
 ---
 
-### 21.10 V3+ Items (Notes Only)
+### 21.11 V3+ Items (Notes Only)
 
 Listed for completeness; no V1 markers needed.
 
@@ -1669,7 +1882,7 @@ Listed for completeness; no V1 markers needed.
 
 ---
 
-### 21.11 Build-Time Inventory (regenerated by tooling)
+### 21.12 Build-Time Inventory (regenerated by tooling)
 
 This table is auto-generated by `hub-tools list-v2-markers` (a tool created during V1 build). It scans all V1 source files for `// V2:` lines and reports them with file:line:section.
 
@@ -1690,7 +1903,7 @@ The CI lint `lints/v2-markers.rs` runs this tool and:
 
 ---
 
-### 21.12 V2 Planning Trigger
+### 21.13 V2 Planning Trigger
 
 V2 planning begins when **any** of the following hold:
 
