@@ -1,78 +1,108 @@
 ---
 title: AI IDE Hub — Design Specification
-status: Approved (brainstorm phase)
+version: 1.1 (V1 revised)
+status: Draft — pending scope sign-off
 date: 2026-05-04
 author: tmsch <schmoyertm@gmail.com>
-scope: V1 (Phase 1) — full control plane
+scope: V1 (Phase 1, revised) + V1.1 milestone
 license: MIT (planned)
+changelog: |
+  v1.1 — Multi-evaluator scope revision (Perplexity + Gemini + author decisions).
+  Deferred: auto-improvement loop, compressive optimizer, dylib extensions,
+  6 IDE adapters. Added: symlink-first install, conflict resolution, auto-update
+  with rollback, MCP robustness design, lightweight event logging,
+  Skills-Manager migration, per-module update scheduling.
 ---
 
-# AI IDE Hub — Design Specification
+# AI IDE Hub — Design Specification (v1.1)
 
-## 1. Executive summary
+---
 
-The AI IDE Hub is a cross-IDE **control plane** for AI development assets — skills, MCP servers, agents, prompt packs, IDE rules, webhooks, scripts, `AGENTS.md` packages, and policy packs — managed centrally across ten AI coding tools: Claude Code, Codex, VS Code with Copilot, Cursor, Windsurf, Antigravity, Cline, RooCode, Claude Desktop, and MS Copilot.
+## 1. Executive Summary
 
-The hub is built as a **Tauri 2 + React 19 + Rust** desktop app. It ships as cross-platform installers (`.msi`, `.dmg`, `.deb`/`.AppImage`/`.rpm`). Frontend uses Tailwind CSS v4, Radix UI primitives, and Monaco Editor. Backend is split into focused Rust crates: `registry`, `adapters`, `runtime`, `governance`, `shared`. Local state lives in SQLite via `sqlx`; secrets live in the OS keychain via the `keyring` crate (or equivalent — exact crate selection deferred to implementation); never on disk.
+The AI IDE Hub is a cross-IDE **control plane** for AI development assets — skills, MCP servers, agents, prompt packs, IDE rules, webhooks, scripts, `AGENTS.md` packages, and policy packs — managed centrally across AI coding tools. V1 ships with four IDE adapters: **Claude Code, Codex, Antigravity, and VS Code with Copilot**. V1.1 adds Cursor, Windsurf, Cline, RooCode, Claude Desktop, and MS Copilot.
 
-V1 ships the entire control plane: 250+ pre-loaded seed assets (from the Complete Skills Installation List), all 10 IDE adapters, MCP runtime with a unified `localhost:7474/mcp` endpoint that other IDEs can point at, Composio OAuth integration, eval-driven auto-improvement loop with mandatory human approval, embedded Skill Creator v2, in-app documentation, Doctor diagnostics with auto-fix actions, a public plugin SDK with five extension points, and a configurable token optimizer.
+The hub is built as a **Tauri 2 + React 19 + Rust** desktop app. It ships as cross-platform installers (`.msi`, `.dmg`, `.deb`/`.AppImage`/`.rpm`). Frontend uses Tailwind CSS v4, Radix UI primitives, and Monaco Editor. Backend is split into focused Rust crates: `registry`, `adapters`, `runtime`, `governance`, `shared`. Local state lives in SQLite via `sqlx`; secrets live in the OS keychain via the `keyring` crate; never on disk.
 
-This is a **personal-first** project intended for eventual open-source release on GitHub under MIT. V1 is single-user / single-machine. V2+ adds workspaces, sync, and team governance.
+V1 ships: 50 priority seed assets (full 250+ in V1.1), all 4 V1 IDE adapters, MCP runtime with a unified `localhost:7474/mcp` endpoint, Composio OAuth integration, Skill Creator v2 with cross-IDE compatibility layer, manual skill editing with Copy Skill workflow, in-app documentation, Doctor diagnostics with 30+ checks and extensive MCP auto-fixes, plugin SDK (WASM only), configurable token optimizer (lossless + structural), automatic app and module updates with rollback, and a CLI sibling (`hub` binary). The auto-improvement loop and compressive optimizer are V2.
 
-## 2. Problem and motivation
+This is a **personal-first** project intended for eventual open-source release under MIT. V1 is single-user / single-machine. V2+ adds workspaces, sync, team governance, and the auto-improvement loop.
+
+---
+
+## 2. Problem and Motivation
 
 AI development has fragmented across ten-plus tools that each need their own skill folders, rule files, MCP configs, prompt packs, and agent definitions. A developer who uses Claude Code in the terminal, Cursor for inline edits, Codex for background DevOps, and Antigravity for agentic work spends a meaningful share of their week:
 
 - Hunting for the right skill across `awesome-copilot`, Anthropic's official repo, Composio's listings, Firecrawl's curated set, agensi.io, and dozens of personal GitHub repos.
 - Copy-pasting `SKILL.md`, `.cursorrules`, AGENTS.md, and tool-specific manifest files into the right per-tool path on the right OS.
 - Re-configuring the same MCP servers (Firecrawl, Playwright, GitHub, E2B, Figma, Composio) inside every tool's settings.
-- Diagnosing why a skill works in Claude Code but not Codex, or why Cursor doesn't see the rule file they just wrote.
+- Diagnosing why a skill works in Claude Code but not Codex, or why VS Code Copilot doesn't see the rule file they just wrote.
 - Re-pasting API keys into N different configs whenever a token expires.
 
-Existing skill-management apps (notably Skills-Manager.exe, the closed-source Tauri app the user already has installed) cover only the symlink-sync layer and only for a few tools. They do not search, sort by popularity, run evals, manage MCP runtime, handle OAuth, run install-path verification tests, or expose extension points.
+Existing skill-management apps (notably Skills-Manager.exe) cover only the symlink-sync layer for a few tools. They do not search, sort by popularity, manage MCP runtime, handle OAuth, run install-path verification, or expose extension points.
 
 The hub fills this gap.
 
-## 3. Audience and scope
+---
 
-### 3.1 Primary audience
+## 3. Audience and Scope
 
-Solo developers who run two or more AI coding tools and want one place to discover, install, configure, run, diagnose, and continuously improve their AI assets. Build for the user; design for an eventual public OSS release.
+### 3.1 Primary Audience
 
-### 3.2 In scope for V1
+Solo developers who run two or more AI coding tools and want one place to discover, install, configure, run, diagnose, and improve their AI assets. Build for the user; design for an eventual public OSS release.
 
-- Catalog: browse, search, sort, filter 250+ pre-loaded assets plus user-imported and user-authored ones.
-- Install/uninstall: one-click multi-target installation. Each install is verified by an automated install-path test.
-- Adapters for 10 IDE targets.
-- MCP runtime: spawn, supervise, restart MCP server processes; expose unified `localhost:7474/mcp` endpoint.
-- Composio integration for OAuth across 250+ enterprise platforms.
-- Skill Creator v2 (embedded mode, companion mode, custom mode).
-- Eval harness with per-asset-kind specializations.
-- Auto-improvement loop with mandatory human-approval gate.
-- Doctor diagnostics: 30+ built-in checks across IDE, MCP, secrets, filesystem, network categories. Auto-fix where safe.
-- Token optimizer with three strategies (lossless, structural, compressive) and a per-asset override system.
-- In-app documentation system: MDX bundled in the binary, command-palette searchable, deep-linked from Doctor.
-- Plugin SDK: five extension points (`adapter`, `marketplace-source`, `asset-kind`, `eval-harness`, `runtime`), WASM and dylib formats, signed manifests, sample extensions.
-- CLI sibling (`hub` binary) for scripting and CI use.
-- Audit log + telemetry (local, opt-in for upload).
+### 3.2 In Scope for V1
 
-### 3.3 Out of scope for V1
+- **Catalog**: browse, search, sort, filter 50 priority seed assets (full 250+ in V1.1) plus user-imported and user-authored ones.
+- **Install/uninstall**: one-click multi-target installation. Symlink-first; copy fallback. Each install verified by automated install-path test.
+- **Adapters for 4 IDE targets**: Claude Code, Codex, Antigravity, VS Code with Copilot.
+- **MCP runtime**: spawn, supervise, and restart MCP server processes; expose unified `localhost:7474/mcp` endpoint. Extensive robustness: deadlock prevention, zombie cleanup, port management, health monitoring, auto-restart with backoff. (See §6.6 for full pre-build design.)
+- **Composio integration**: OAuth across 250+ enterprise platforms.
+- **Skill Creator v2**: Claude-native skill execution + cross-IDE compatibility layer.
+- **Manual skill editing**: Monaco editor in Workbench with frontmatter validator.
+- **Copy Skill workflow**: one-click clipboard copy of any skill for paste-into-IDE AI improvement.
+- **Doctor diagnostics**: 30+ built-in checks across IDE, MCP, Secrets, Filesystem, Network categories. Auto-fix where safe. Particularly deep MCP health coverage.
+- **Token optimizer**: lossless and structural strategies. Compressive strategy deferred to V2.
+- **In-app documentation**: MDX bundled in binary, command-palette searchable, deep-linked from Doctor.
+- **Plugin SDK**: five extension points, WASM format only (dylib deferred to V2), signed manifests, sample extensions.
+- **CLI sibling** (`hub` binary): `install`, `uninstall`, `list`, `doctor`, `mcp`, `evals`, `extensions` subcommands with `--json` output.
+- **Audit log + telemetry**: local, opt-in upload only in V2+.
+- **MCP event logging**: lightweight metadata only (not payload blobs). See §11.
+- **Auto-update system**: Tauri updater for the app binary; per-module update scheduling for assets, skills, MCP configs, and documentation. Rollback on failed update.
+- **Conflict resolution**: explicit collision handling for MCP server names, skill IDs, and install paths.
+- **Skills-Manager migration wizard**: detect existing Skills-Manager installation and import state.
+- **Eval harnesses** (benchmarking only; auto-improvement loop is V2).
+
+### 3.3 In Scope for V1.1 (follow-on milestone, ~6–8 weeks post-V1)
+
+- Remaining 6 IDE adapters: Cursor, Windsurf, Cline, RooCode, Claude Desktop, MS Copilot.
+- Full 250+ seed assets with complete install-path test coverage.
+- Expanded Skill Creator cross-IDE compatibility (additional target formats).
+- Full install-path test matrix across all adapters × all platforms.
+
+### 3.4 Out of Scope for V1/V1.1
 
 - Cloud sync across machines (V2).
 - Team workspaces and private registries (V2).
-- Hosted backend, billing, accounts (deferred indefinitely; OSS-friendly bias).
+- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2).
+- Hosted backend, billing, accounts (deferred indefinitely; OSS bias).
 - Mobile clients (V3 if at all).
-- Integrated AI chat interface for testing skills (Skills-Manager's roadmap; not ours in V1).
+- Native dylib extensions (V2 with explicit user consent model).
+- Compressive token optimizer / LLMLingua-2-style compression (V2).
+- Integrated AI chat interface for testing skills (Skills-Manager's roadmap, not ours).
 
-### 3.4 Non-goals
+### 3.5 Non-Goals
 
 - Replacing any IDE. The hub never edits open files in another tool; it manages assets.
-- Becoming a model gateway. Routing decisions stay with the IDEs themselves; the hub configures, it does not proxy.
+- Becoming a model gateway. Routing stays with the IDEs; the hub configures, it does not proxy.
 - Becoming a generic workflow automation platform. n8n integration is an asset kind, not a rebuild.
+
+---
 
 ## 4. Architecture
 
-### 4.1 Five layers
+### 4.1 Five Layers
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -84,19 +114,20 @@ Solo developers who run two or more AI coding tools and want one place to discov
 │                  codex-plugin-scanner · Trust tiers              │
 ├──────────────────────────────────────────────────────────────────┤
 │  Runtime         MCP host · process supervisor · sandboxing      │
-│  layer           Eval harness · auto-improvement · token         │
-│                  optimizer · webhook execution · local HTTP API  │
+│  layer           Eval harnesses (bench only) · Token optimizer   │
+│                  Webhook execution · local HTTP API              │
 ├──────────────────────────────────────────────────────────────────┤
 │  Adapter         Per-IDE install logic · path resolution         │
-│  layer           Format translation (SKILL.md, .cursorrules,     │
-│                  Antigravity workflows, Codex plugin manifests)  │
+│  layer           Symlink manager · format translation            │
+│                  Conflict resolution · copy fallback             │
 ├──────────────────────────────────────────────────────────────────┤
 │  Registry        SQLite catalog · manifest schema · versioning   │
 │  layer           Marketplace sources · content-addressed blobs   │
+│                  Conflict registry · MCP event log              │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-### 4.2 Project layout
+### 4.2 Project Layout
 
 ```
 ai-ide-hub/
@@ -110,30 +141,32 @@ ai-ide-hub/
 │   │   ├── control-plane/
 │   │   ├── settings/
 │   │   └── onboarding/
-│   ├── components/                         shared components
+│   ├── components/
 │   ├── hooks/
-│   │   └── useFeature.ts                   feature flag hook
+│   │   ├── useFeature.ts                   feature flag hook
+│   │   └── useUpdateStatus.ts              module update status hook
 │   └── lib/
-│       └── invoke.ts                       wrappers around tauri.invoke
+│       └── invoke.ts                       tauri.invoke wrappers
 ├── src-tauri/
 │   ├── Cargo.toml
 │   ├── src/main.rs                         Tauri entrypoint
 │   └── crates/
 │       ├── shared/                         types, errors, manifest schema
-│       ├── registry/                       SQLite, sqlx, migrations
-│       ├── adapters/                       IdeAdapter trait + 10 impls
-│       ├── runtime/                        MCP, sandbox, evals, optimizer
+│       ├── registry/                       SQLite, sqlx, migrations, blob store
+│       ├── adapters/                       IdeAdapter trait + 4 V1 impls
+│       ├── runtime/                        MCP, evals, optimizer, event log
 │       ├── governance/                     secrets, audit, policies
-│       └── sdk/                            ai-ide-hub-sdk (public crate)
+│       ├── updater/                        app updater + module update scheduler
+│       └── sdk/                            ai-ide-hub-sdk (public crate, WASM only)
 ├── tests/
-│   ├── install-paths/                      JSON test cases
+│   ├── install-paths/                      JSON test cases (tiered: smoke + full)
 │   └── integration/
-├── docs/                                   MDX, bundled into the binary
-├── extensions-samples/                     5 sample extensions
+├── docs/                                   MDX, bundled into binary
+├── extensions-samples/                     5 sample extensions (WASM)
 └── cli/                                    `hub` binary (separate target)
 ```
 
-### 4.3 IPC model
+### 4.3 IPC Model
 
 The React frontend never touches the filesystem, network, or processes directly. All side-effecting work flows through Tauri commands:
 
@@ -144,9 +177,11 @@ async fn install_skill(asset_id: String, targets: Vec<String>) -> Result<Install
 
 Frontend calls `invoke('install_skill', { assetId, targets })`. Streaming progress uses Tauri events. This boundary is the security gate: every command validates inputs, checks permissions, and logs to the audit trail.
 
-## 5. Canonical asset model
+---
 
-### 5.1 Asset kinds
+## 5. Canonical Asset Model
+
+### 5.1 Asset Kinds
 
 | Kind | Description | V1 examples |
 |---|---|---|
@@ -159,9 +194,9 @@ Frontend calls `invoke('install_skill', { assetId, targets })`. Streaming progre
 | `script` | Helper scripts | post-install hooks, env doctors |
 | `policy-pack` | Security/governance bundles | trail-of-bits-security, codex-plugin-scanner config |
 | `agents-md` | Repo-wide instruction documents | AGENTS.md, CLAUDE.md, copilot-instructions templates |
-| `extension` | Hub plugin (V1, see §7) | community adapters, custom marketplace sources |
+| `extension` | Hub plugin (WASM only in V1) | community adapters, custom marketplace sources |
 
-### 5.2 Manifest format
+### 5.2 Manifest Format
 
 Manifests live at the asset root as `asset.yaml`:
 
@@ -175,7 +210,6 @@ description: Brainstorm → spec → plan → subagent execution → TDD → rev
 author: { name: "Jesse Vincent", github: "obra" }
 license: MIT
 repo: https://github.com/obra/superpowers
-homepage: https://obra.ai/superpowers
 targets: [claude-code, codex]
 capabilities: [planning, tdd, review, multi-agent]
 dependencies: []
@@ -193,21 +227,27 @@ popularity:
 evals:
   composite_score: 0.91
   last_run: 2026-04-30
-optimizer_max_level: structural          # opt: cap on token-optimizer aggressiveness
+optimizer_max_level: structural
 install:
   source: { type: git, url: https://github.com/obra/superpowers, ref: v5.0.7 }
   layout: skill
+  install_strategy: symlink                # symlink | copy | auto (default: auto)
   post_install: [scripts/postinstall.sh]
 tests:
   install_path: tests/superpowers.install.json
   smoke: scripts/smoke.sh
+compatibility:
+  native_target: claude-code               # the format this asset is authored for
+  adaptable_to: [codex, vscode-copilot]   # targets supported via compatibility layer
 ```
 
-The schema is validated against a JSON Schema document at `src-tauri/crates/shared/manifest-schema.json`. Unknown top-level fields are rejected (strict mode); unknown nested fields under `requires` and `evals` are preserved verbatim for forward compatibility.
+The `install_strategy` field defaults to `auto`: symlink if the target filesystem supports it and no conflict exists; fall back to copy on any error or user override. See §6.2.
 
-### 5.3 Storage schema
+The `compatibility` fields drive the Skill Creator cross-IDE adapter in §7.4.
 
-Postgres-style schema running on SQLite (the dialect overlap is comprehensive enough for V1):
+### 5.3 Storage Schema
+
+> **Note:** The schema uses SQLite (via sqlx). Despite surface similarity to Postgres DDL, SQLite's type affinity, NULL handling, and constraint enforcement differ. Do not assume Postgres compatibility; avoid dialect-specific features (e.g., `RETURNING`, `SERIAL`, window functions pre-3.25). All `TEXT NOT NULL` columns should be validated at the application layer, not assumed enforced by SQLite.
 
 ```sql
 CREATE TABLE assets (
@@ -223,7 +263,9 @@ CREATE TABLE assets (
   content_hash    TEXT NOT NULL,
   added_at        TEXT NOT NULL,
   updated_at      TEXT NOT NULL,
-  source          TEXT NOT NULL              -- registry source id
+  source          TEXT NOT NULL,
+  native_target   TEXT,
+  workspace_id    TEXT             -- null in V1; ready for V2 multi-tenant
 );
 
 CREATE TABLE asset_targets (
@@ -246,13 +288,27 @@ CREATE TABLE asset_popularity (
 );
 
 CREATE TABLE installations (
+  id                INTEGER PRIMARY KEY,
+  asset_id          TEXT NOT NULL REFERENCES assets(id),
+  target            TEXT NOT NULL,
+  version           TEXT NOT NULL,
+  status            TEXT NOT NULL,           -- installed | broken | drifted | conflict
+  installed_at      TEXT NOT NULL,
+  install_path      TEXT NOT NULL,
+  install_strategy  TEXT NOT NULL DEFAULT 'symlink',  -- symlink | copy
+  workspace_id      TEXT
+);
+
+CREATE TABLE install_conflicts (
   id            INTEGER PRIMARY KEY,
   asset_id      TEXT NOT NULL REFERENCES assets(id),
   target        TEXT NOT NULL,
-  version       TEXT NOT NULL,
-  status        TEXT NOT NULL,                -- installed | broken | drifted
-  installed_at  TEXT NOT NULL,
-  install_path  TEXT NOT NULL
+  conflict_type TEXT NOT NULL,               -- path | mcp_name | skill_id
+  conflicting_asset_id TEXT REFERENCES assets(id),
+  conflict_detail TEXT NOT NULL,
+  detected_at   TEXT NOT NULL,
+  resolved_at   TEXT,
+  resolution    TEXT                         -- kept_existing | replaced | renamed | user_choice
 );
 
 CREATE TABLE eval_runs (
@@ -262,60 +318,175 @@ CREATE TABLE eval_runs (
   score         REAL,
   started_at    TEXT NOT NULL,
   finished_at   TEXT,
-  log_blob      BLOB
+  log_ref       TEXT                          -- path to log file in blob store, NOT a blob
 );
 
+-- Lightweight MCP event log — metadata only, no payload blobs.
+-- Full design rationale: see §11.
+CREATE TABLE mcp_events (
+  id            INTEGER PRIMARY KEY,
+  ts            TEXT NOT NULL,
+  session_id    TEXT NOT NULL,
+  server_id     TEXT NOT NULL,
+  tool_name     TEXT NOT NULL,
+  status        TEXT NOT NULL,               -- ok | error | timeout | crash
+  latency_ms    INTEGER,
+  input_tokens  INTEGER,
+  output_tokens INTEGER,
+  error_code    TEXT,
+  expires_at    TEXT NOT NULL                -- 30-day TTL, purged by cleanup job
+);
+CREATE INDEX idx_mcp_events_server ON mcp_events(server_id, ts);
+CREATE INDEX idx_mcp_events_expires ON mcp_events(expires_at);
+
+-- Secrets: use sentinel '__global__' instead of NULL to avoid SQLite NULL uniqueness trap.
 CREATE TABLE secrets (
-  name              TEXT NOT NULL,
-  asset_id          TEXT REFERENCES assets(id),    -- null = global
-  keychain_ref      TEXT NOT NULL,                  -- not the secret itself
-  created_at        TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  asset_id      TEXT NOT NULL DEFAULT '__global__',
+                                             -- '__global__' = global secret (no asset scope)
+  keychain_ref  TEXT NOT NULL,               -- never the secret itself
+  created_at    TEXT NOT NULL,
   PRIMARY KEY (name, asset_id)
 );
 
 CREATE TABLE audit_log (
   id        INTEGER PRIMARY KEY,
   ts        TEXT NOT NULL,
-  source    TEXT NOT NULL,                          -- ui | cli | scheduled | extension
-  actor     TEXT,                                   -- user id when multi-user (V2)
+  source    TEXT NOT NULL,                   -- ui | cli | scheduled | extension
+  actor     TEXT,
   action    TEXT NOT NULL,
   subject   TEXT NOT NULL,
   before    TEXT,
-  after     TEXT
+  after     TEXT,
+  workspace_id TEXT
 );
 
--- All tables include a nullable workspace_id column ready for V2 multi-tenant.
+-- Module update tracking (see §14)
+CREATE TABLE module_updates (
+  module_id     TEXT NOT NULL,               -- asset_id or system module name
+  module_type   TEXT NOT NULL,               -- asset | docs | mcp_config | app
+  current_version TEXT NOT NULL,
+  latest_version  TEXT,
+  last_checked  TEXT NOT NULL,
+  last_updated  TEXT,
+  update_strategy TEXT NOT NULL DEFAULT 'scheduled',  -- scheduled | webhook | manual
+  rollback_version TEXT,
+  status        TEXT NOT NULL DEFAULT 'ok',  -- ok | updating | failed | rolled_back
+  PRIMARY KEY (module_id, module_type)
+);
 ```
 
-Migrations live under `src-tauri/crates/registry/migrations/` and are applied on startup using `sqlx::migrate`.
+**Blob store:** Large files (eval log output, asset content snapshots, pre-update rollback copies) are stored content-addressed on disk at `%APPDATA%/ai-ide-hub/blobs/<sha256[0:2]>/<sha256>.bin`. The `eval_runs.log_ref` and similar fields store the hex SHA-256 of the blob. A background GC task deletes unreferenced blobs older than 90 days. The blob store is never put in SQLite (`BLOB` columns).
 
-## 6. Core subsystems
+Migrations live under `src-tauri/crates/registry/migrations/` and are applied on startup via `sqlx::migrate`.
 
-### 6.1 IDE adapters
+---
+
+## 6. Core Subsystems
+
+### 6.1 IDE Adapters
 
 ```rust
 pub trait IdeAdapter: Send + Sync {
     fn id(&self) -> &str;
     fn detect(&self) -> DetectionResult;
-    fn install(&self, asset: &Asset) -> Result<InstallReport, AdapterError>;
+    fn install(&self, asset: &Asset, strategy: InstallStrategy) -> Result<InstallReport, AdapterError>;
     fn uninstall(&self, asset_id: &str) -> Result<(), AdapterError>;
     fn list_installed(&self) -> Vec<InstalledRef>;
     fn supported_kinds(&self) -> &[AssetKind];
     fn install_path(&self, kind: AssetKind) -> PathBuf;
+    fn supports_symlinks(&self) -> bool;
+    fn adapt_asset(&self, asset: &Asset) -> Result<AdaptedAsset, AdapterError>; // format translation
+}
+
+pub enum InstallStrategy {
+    Symlink,
+    Copy,
+    Auto,   // try Symlink, fall back to Copy on any error
 }
 ```
 
-V1 ships ten implementations: `ClaudeCode`, `ClaudeDesktop`, `Codex`, `VSCodeCopilot`, `Cursor`, `Windsurf`, `Antigravity`, `Cline`, `RooCode`, `MSCopilot`. Each lives in `src-tauri/crates/adapters/src/<id>.rs`.
+**V1 implementations:** `ClaudeCode`, `Codex`, `Antigravity`, `VSCodeCopilot`.
 
-Each adapter is a unit-testable module. Detection logic, install-path resolution, and format translation must be covered by `cargo test` plus the install-path matrix tests.
+> **Antigravity note:** Antigravity's internal config paths, supported skill formats, and workflow manifest schema must be confirmed against official Antigravity documentation or direct integration testing before development begins on this adapter. If Antigravity does not expose stable public integration paths prior to V1 development start, the adapter ships as a stub that informs the user which file placements to do manually, rather than blocking the V1 milestone.
 
-### 6.2 Autodetect
+**V1.1 implementations:** `Cursor`, `Windsurf`, `Cline`, `RooCode`, `ClaudeDesktop`, `MSCopilot`.
 
-`adapters::detection::detect_all()` runs every adapter's `detect()` in parallel using Tokio. Returns a `DetectionReport` with one entry per IDE, each containing: `installed`, `version`, `install_path`, `config_path`, plus a structured `not_found_reason` when negative. Cached for 60 seconds; invalidated by Settings changes or on user-triggered refresh.
+Each adapter is a unit-testable module. Detection logic, install-path resolution, format translation, and symlink/copy behavior must be covered by `cargo test` plus install-path matrix tests (tiered — see §6.5).
 
-The not-found reason matters. Skills-Manager's autodetect tells the user nothing useful when it fails. Ours tells them exactly which paths were probed and why each missed.
+### 6.2 Install Strategy: Symlink-First
 
-### 6.3 Install-path verification tests
+The hub defaults to **symlink installation**. Assets live in the hub's central repository (`%APPDATA%/ai-ide-hub/assets/`); per-IDE directories receive symlinks pointing into that canonical store.
+
+Benefits: one canonical copy, instant cross-IDE consistency, zero disk duplication for identical assets.
+
+**Fallback to copy** occurs automatically when:
+- The target filesystem does not support symlinks (e.g., some Windows configurations, network drives).
+- The symlink creation fails due to permissions.
+- The user has set `install_strategy: copy` in the asset manifest or in Settings.
+- The IDE detects a broken symlink and the Doctor auto-fix triggers a re-copy.
+
+The `installations` table records `install_strategy` so Doctor knows whether to re-link or re-copy during drift remediation.
+
+```rust
+impl IdeAdapter for ClaudeCode {
+    fn install(&self, asset: &Asset, strategy: InstallStrategy) -> Result<InstallReport, AdapterError> {
+        let target_path = self.install_path(asset.kind);
+        let source_path = hub_asset_path(asset);
+        match strategy {
+            InstallStrategy::Symlink => symlink_asset(source_path, target_path),
+            InstallStrategy::Copy => copy_asset(source_path, target_path),
+            InstallStrategy::Auto => {
+                symlink_asset(source_path.clone(), target_path.clone())
+                    .or_else(|_| copy_asset(source_path, target_path))
+            }
+        }
+    }
+}
+```
+
+### 6.3 Conflict Resolution
+
+Conflicts are detected at install time and resolved explicitly — never silently. Three conflict classes:
+
+#### 6.3.1 MCP Server Name Collision
+
+Two assets both declare an MCP server with the same tool namespace (e.g., both a community `github` asset and an official Composio `github` integration).
+
+- **Detection**: at install time, query `SELECT * FROM installations WHERE target = ? AND tool_namespace = ?`.
+- **Resolution options** (surfaced as a modal with three buttons):
+  1. **Keep existing**: new asset's MCP server is not registered; asset installs but its MCP is disabled until user resolves.
+  2. **Replace**: uninstall existing MCP registration; install new one.
+  3. **Rename new**: user supplies an alternate namespace (e.g., `github-composio`). Asset manifest is updated locally.
+- **Post-resolution**: recorded in `install_conflicts` with resolution type. Doctor monitors for `status = conflict`.
+
+#### 6.3.2 Skill ID Collision
+
+Two assets with the same `id` field (e.g., two forks of `frontend-design` from different sources).
+
+- **Detection**: `SELECT id FROM assets WHERE id = ?` at import time.
+- **Resolution options**:
+  1. **Keep existing** (skip import).
+  2. **Replace** (version bump; old version preserved in blob store for rollback).
+  3. **Import as fork** (auto-suffix: `frontend-design-v2`, user can rename).
+- Collisions from the same source URL but differing content hashes are treated as a **version conflict** and go through a diff view before resolution.
+
+#### 6.3.3 Install Path Collision
+
+Two assets targeting the same file path on disk (e.g., both write to `.vscode/instructions.md`).
+
+- **Detection**: before writing, check if the target path exists and is not owned by this asset.
+- **Resolution options**:
+  1. **Merge** (if the format supports it, e.g., appending to a rule file with a comment header).
+  2. **Replace** (overwrite; old content backed up to blob store).
+  3. **Abort install**.
+- All resolutions logged to `audit_log` and `install_conflicts`.
+
+### 6.4 Autodetect
+
+`adapters::detection::detect_all()` runs every adapter's `detect()` in parallel using Tokio. Returns a `DetectionReport` with one entry per IDE containing: `installed`, `version`, `install_path`, `config_path`, plus a structured `not_found_reason` when negative (which exact paths were probed and why each missed). Cached for 60 seconds; invalidated by Settings changes or user-triggered refresh.
+
+### 6.5 Install-Path Verification Tests (Tiered CI)
 
 JSON-driven matrix under `tests/install-paths/`. One file per `(asset, target, platform)`:
 
@@ -327,45 +498,256 @@ JSON-driven matrix under `tests/install-paths/`. One file per `(asset, target, p
   "expected_path": "%USERPROFILE%/.claude/skills/frontend-design",
   "expected_files": ["SKILL.md", "scripts/", "resources/"],
   "expected_frontmatter": { "name": "frontend-design", "version": ">=1.0" },
-  "post_install_check": "claude --list-skills | grep frontend-design"
+  "post_install_check": "claude --list-skills | grep frontend-design",
+  "tier": "smoke"
 }
 ```
 
-`Doctor::verify_install` reads these and runs the checks. The same code path runs in `cargo test` (CI) and at runtime (Doctor). Single source of truth.
+**Tiered execution** (prevents the 10,000+ test matrix from blocking every commit):
 
-### 6.4 MCP runtime
+| Tier | Scope | When |
+|---|---|---|
+| `smoke` | ~50 representative triples (1 asset per kind × 4 adapters × 4 platforms) | Every commit / PR |
+| `extended` | All V1 assets × 4 adapters × 4 platforms | Nightly |
+| `full` | 250+ assets × all adapters × all platforms | Weekly / pre-release |
 
-`runtime::mcp::McpHost` is a Tokio-based supervisor that:
+`Doctor::verify_install` runs the `smoke` tier at runtime. CI gates on `smoke` for PRs and `extended` for main branch merges.
 
-- Spawns each declared MCP server as a child process with stdio piped through an `mcp_protocol::StdioTransport` adapter.
-- Health-monitors via the MCP `ping` method; auto-restarts on crash with exponential backoff (max five attempts before surfacing an error to the UI).
-- Exposes a unified MCP endpoint at `localhost:7474/mcp`. Other IDEs (Claude Desktop, Cursor, etc.) point their MCP client config at this URL; the host multiplexes by tool name.
-- Logs every tool call into `eval_runs` for auto-improvement.
-- Per-tool resource limits (CPU, memory, network) where the host OS supports them (cgroups on Linux, Job Objects on Windows, sandbox-exec on macOS).
+### 6.6 MCP Runtime — Pre-Build Robustness Design
 
-V1 ships pre-configured support for Composio, Firecrawl, Playwright, E2B, GitHub, Figma, plus generic spawning for any user-installed MCP server.
+This section contains the full architectural design for `runtime::mcp::McpHost`, completed before implementation to minimize debugging during build. The unified MCP endpoint is the highest-complexity V1 subsystem.
 
-### 6.5 Secrets and Composio
+#### 6.6.1 Topology
 
-`governance::secrets` stores no secret values. It stores keychain references (`keychain_ref`) in SQLite and reads the actual secrets from the OS keychain at use time via the `keyring` crate (Windows Credential Manager, macOS Keychain, libsecret on Linux).
+```
+┌─────────────────────────────────────────────────────────────┐
+│  McpHost  (Tokio async supervisor)                          │
+│                                                             │
+│  HTTP/SSE server at localhost:[PORT]/mcp                    │
+│  (default 7474, configurable, port-fallback list)           │
+│                                                             │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │ ServerState  │  │ ServerState  │  │  ServerState     │  │
+│  │ github       │  │ firecrawl    │  │  composio        │  │
+│  │ stdio child  │  │ stdio child  │  │  stdio child     │  │
+│  │ request queue│  │ request queue│  │  request queue   │  │
+│  └──────────────┘  └──────────────┘  └──────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+        ▲                ▲                  ▲
+        │                │                  │
+   IDE Client A      IDE Client B      IDE Client C
+  (Claude Code)      (Codex)          (VS Code Copilot)
+```
 
-Composio integration: a single `Connect with Composio` button in Settings handles the OAuth dance and stores the resulting token in keychain under `composio.session`. Every MCP server that needs an external credential can declare `requires.secrets: [composio.session]` and the runtime injects only that reference at spawn time.
+Each MCP server has exactly one `ServerState` instance managing its child process, request queue, and health state. IDE clients connect to the HTTP/SSE endpoint; `McpHost` routes requests by tool namespace and multiplexes responses back.
 
-Per-asset secret scoping is enforced at process boundary: an MCP server only sees the env vars its manifest requires. No accidental leakage between services.
+#### 6.6.2 Tool Namespacing
 
-## 7. Modularity and extensibility
+All registered MCP tools are namespaced by server ID: `github/create_issue`, `firecrawl/scrape`, etc. The hub presents the full namespaced list to IDE clients. On incoming tool call:
 
-### 7.1 Two distinct layers
+1. Parse `tool_name` field; split on first `/` → `(server_id, local_tool_name)`.
+2. Enqueue request on `server_id`'s request queue.
+3. Strip namespace prefix; forward `local_tool_name` to the child process.
+4. Attach original `session_id + request_id`; await response.
+5. Return to originating IDE client.
+
+If no namespace separator is present, attempt disambiguation by scanning registered tool names. If ambiguous (two servers offer the same tool name), return a structured error listing the conflicting server IDs.
+
+#### 6.6.3 Process Lifecycle
+
+```rust
+pub struct ServerState {
+    pub id: String,
+    pub status: Arc<RwLock<ServerStatus>>,     // alive | restarting | failed | disabled
+    pub child: Arc<Mutex<Option<Child>>>,
+    pub request_tx: mpsc::Sender<McpRequest>,
+    pub health: Arc<AtomicU8>,
+    pub restart_count: Arc<AtomicU32>,
+    pub last_crash: Arc<Mutex<Option<Instant>>>,
+}
+```
+
+**Spawn sequence:**
+1. Resolve binary path from asset manifest.
+2. Inject only the env vars declared in `requires.secrets`; use keychain refs to read actual values at spawn time.
+3. Set working directory to asset directory (never the hub's own directory).
+4. Spawn with `stdin`, `stdout`, `stderr` all piped.
+5. Launch three Tokio tasks per server: `stdin_writer`, `stdout_reader`, `stderr_logger`.
+6. Register in `McpHost.servers` map.
+
+**Shutdown sequence (graceful + forced):**
+1. Send MCP `shutdown` notification.
+2. Close stdin pipe.
+3. Wait up to 3 seconds for clean exit.
+4. If still alive: send `SIGTERM` (Unix) / `TerminateProcess` (Windows).
+5. Wait 1 second.
+6. If still alive: `SIGKILL` / `TerminateProcess` with force flag.
+7. Call `waitpid` to reap zombie.
+8. On hub crash or unexpected exit: at next startup, scan for orphaned PIDs from the previous session (stored in `config.toml`); kill any survivors.
+
+#### 6.6.4 Deadlock Prevention
+
+The primary deadlock risk: a child process stops reading its stdin while the hub is blocked trying to write to it, while the child's stdout is full because nobody is reading it.
+
+Mitigations:
+- `stdin_writer` and `stdout_reader` run as **independent Tokio tasks** with no shared locks.
+- `stdin_writer` uses `tokio::time::timeout(Duration::from_secs(5), ...)` on every write. On timeout: log to Doctor, mark server `restarting`, trigger restart.
+- `stdout_reader` uses a bounded internal buffer (1MB). If buffer fills without the client consuming it: log warning, discard oldest data, emit a `context_overflow` event to Doctor.
+- Never hold a mutex while awaiting a read or write.
+
+#### 6.6.5 Health Monitoring
+
+```
+Every 30 seconds:
+  for each server with status == alive:
+    send MCP ping
+    if no pong within 5 seconds:
+      mark status = unresponsive
+      increment restart_count
+      if restart_count <= 5:
+        schedule restart with backoff: 1s, 2s, 4s, 8s, 16s
+      else:
+        mark status = failed
+        emit Doctor error: "MCP server {id} failed 5 restart attempts"
+        surface to system tray
+```
+
+On restart: `restart_count` resets if the server stays alive for >60 seconds after restart (indicates the earlier crash was transient). Persistent failure keeps the count and eventually surfaces as a persistent Doctor error.
+
+#### 6.6.6 Port Management
+
+1. Attempt to bind `localhost:7474`.
+2. If port is taken: try 7475, 7476, 7477, 7478.
+3. If all fail: surface configuration error with instructions to free a port.
+4. On successful bind: write `{ "mcp_port": NNNN }` to `config.toml`.
+5. UI Control Plane → MCP tab displays the current port with a copy button.
+6. On port change (user triggered): restart McpHost; notify user to update IDE MCP configs.
+
+**Doctor check:** verify `localhost:[PORT]/mcp` responds to HTTP OPTIONS within 2 seconds. Auto-fix: restart McpHost.
+
+#### 6.6.7 Large Response Handling
+
+MCP tool responses passing through McpHost are checked against a 50KB size threshold:
+
+1. If response ≤ 50KB: forward as-is.
+2. If response > 50KB and token optimizer is enabled: run through structural optimizer before forwarding. Log `optimization_applied` event.
+3. If response > 50KB and optimizer is disabled: truncate at 50KB with appended message: `[Response truncated at 50KB. Enable Token Optimizer or paginate with tool parameter page=N]`.
+4. If response contains binary or base64 data: extract to blob store; replace with a reference URL `hub://blobs/<sha256>`.
+
+#### 6.6.8 Session Management
+
+Each IDE client connection receives a UUID session ID on first connect (stored in memory only, not persisted). Session IDs appear in `mcp_events` log for correlation during debugging. Sessions are stateless by default; server-sent MCP subscriptions (if any server uses them) carry the session ID in the subscription record.
+
+#### 6.6.9 Authentication (V1)
+
+No authentication required by default for `localhost` connections. Optional: generate a random bearer token at hub startup, stored only in memory; enable via Settings → MCP → Require local auth token. V2 adds proper auth for remote/team access.
+
+#### 6.6.10 Error Propagation
+
+All MCP errors are wrapped in a structured `HubMcpError`:
+
+```rust
+pub struct HubMcpError {
+    pub server_id: String,
+    pub tool_name: String,
+    pub error_code: McpErrorCode,   // timeout | crash | not_found | namespace_conflict | ...
+    pub human_message: String,
+    pub raw_error: Option<String>,
+    pub doctor_check_id: Option<String>, // deep-links to Doctor auto-fix
+}
+```
+
+Errors are returned to the IDE as valid MCP error responses with the `human_message` in the `message` field and the `doctor_check_id` in `data`. IDE can display "Check Hub Doctor for details."
+
+### 6.7 Secrets and Composio
+
+`governance::secrets` stores no secret values. It stores keychain references in SQLite and reads actual secrets from the OS keychain at use time: Windows Credential Manager, macOS Keychain, libsecret on Linux via the `keyring` crate.
+
+**Secrets table NULL fix:** global secrets (not scoped to any asset) use `asset_id = '__global__'` as the sentinel value. This avoids SQLite's `NULL != NULL` primary key behavior where multiple rows with `asset_id = NULL` could coexist silently.
+
+**Composio integration:** a single **Connect with Composio** button in Settings handles the OAuth flow and stores the token in keychain under `composio.session`. MCP servers declaring `requires.secrets: [composio.session]` receive only that reference at spawn time. Per-asset secret scoping is enforced at the process boundary.
+
+---
+
+## 7. Skill Management
+
+> This section replaces the original auto-improvement loop (§9.3 of v1.0), which is deferred to V2. V1 focuses on manual skill authoring, editing, and cross-IDE compatibility — with a streamlined copy workflow for AI-assisted improvement outside the hub.
+
+### 7.1 Manual Editing in Workbench
+
+The Workbench provides a Monaco editor (full syntax highlighting and validation for YAML, Markdown, JSON) with:
+
+- **Left pane**: file tree of the active asset directory.
+- **Right pane**: Monaco editor with frontmatter validator (inline warnings for schema violations), real-time character/token count, and a sidecar `evals.yaml` panel.
+- **Format validation**: on save, the manifest is validated against `manifest-schema.json`. Errors block save with inline highlighting.
+- **Diff view**: when editing an installed asset, a diff against the registered catalog version is shown persistently.
+- **Save → auto-register**: saving a modified asset in Workbench updates its registry row (new content hash, bumped patch version) and logs to `audit_log`.
+- **Revert**: one-click revert to the cataloged version (or any previous version stored in blob store).
+
+### 7.2 Copy Skill Workflow
+
+The Copy Skill button is a first-class action on every Catalog card and Workbench toolbar. It copies the full skill content (formatted for the current selection of IDE target) to the clipboard as Markdown.
+
+**Workflow:**
+1. User selects asset in Catalog; clicks **Copy Skill**.
+2. Hub presents a target selector: "Copy for: Claude Code | Codex | VS Code Copilot | Antigravity | Plain Markdown."
+3. Content is formatted/adapted for the selected target (see §7.4) and copied to clipboard.
+4. User pastes into their IDE conversation.
+5. User instructs their AI assistant: "Improve this skill based on [feedback]."
+6. User copies the improved skill back from the IDE and uses **Import from Clipboard** in Workbench to register the updated version.
+
+**Import from Clipboard** parses the pasted content, extracts frontmatter, validates against the manifest schema, and presents a diff against the existing version before saving. After import, the hub offers one-click re-installation to all active targets.
+
+### 7.3 Skill Creator v2 Integration
+
+Skill Creator v2 is a Claude skill (authored for Claude Code). The hub's integration has two modes:
+
+**Claude-native mode (primary):** User opens Claude Code, runs the Skill Creator v2 skill, authors or refines a skill through Claude's conversation interface. On completion, Claude writes the skill files to disk. The hub watches for file changes in the skills directories of all installed IDE targets and auto-detects the new/modified skill.
+
+**Watch-and-sync callback:** When Claude Code is detected as installed, the hub registers a filesystem watcher on `~/.claude/skills/` (and OS equivalents). On new/modified skill detection:
+1. Hub validates the file against `manifest-schema.json`.
+2. If valid: imports into registry, runs install-path smoke test, offers cross-IDE installation via a tray notification.
+3. If invalid: surfaces a validation error in Doctor with the specific frontmatter violation.
+4. All changes logged to `audit_log`.
+
+This means improvements made to a skill inside Claude Code are automatically reflected in the hub and can be propagated cross-platform with one click.
+
+**Companion mode (for non-Claude target authoring):** When a user wants to create a new skill for Codex or VS Code Copilot specifically, Workbench launches a Monaco editor pre-populated with the correct format template for that target. The Skill Creator v2 logic is not invoked; the user authors directly with format validation hints.
+
+### 7.4 Cross-IDE Compatibility Layer
+
+When a skill authored in `SKILL.md` format (native Claude format) is installed to a non-Claude IDE target, `adapters::<target>::adapt_asset()` performs format translation:
+
+| Source format | Target IDE | Transformation |
+|---|---|---|
+| `SKILL.md` | VS Code Copilot | Extract instructions to `.github/copilot-instructions.md`; strip Claude-specific directives |
+| `SKILL.md` | Codex | Reformat as Codex plugin manifest JSON + behavior description; verify required fields |
+| `SKILL.md` | Antigravity | Map to Antigravity workflow format; flag unsupported capabilities |
+| `SKILL.md` | Cursor | (V1.1) Map to `.cursorrules` format |
+
+**Compatibility checking before install:**
+1. Parse source skill; extract capabilities list.
+2. Check each capability against the target IDE's supported capability matrix (maintained in `src-tauri/crates/adapters/src/compatibility_matrix.toml`).
+3. Unsupported capabilities: warn user with specific items, offer to install with reduced capability set, or abort.
+4. Partially compatible: badge the installed asset as "Adapted — some features unavailable" in Catalog.
+
+The `asset.yaml` `compatibility.adaptable_to` field documents which targets have been verified by the asset author. Unverified adaptations show a yellow warning badge.
+
+---
+
+## 8. Modularity and Extensibility
+
+### 8.1 Two Distinct Layers
 
 **Layer 1: User feature toggles (no recompile).** First-run onboarding and Settings expose three checklists:
 
-1. *Which IDEs do you use?* (10 items)
+1. *Which IDEs do you use?* (4 V1 items; 10 items in V1.1)
 2. *Which asset kinds do you want to manage?* (9 items from §5.1)
-3. *Which advanced subsystems?* (MCP runtime, Composio, auto-improvement, telemetry, sandboxing)
+3. *Which advanced subsystems?* (MCP runtime, Composio, eval harnesses, telemetry, sandboxing)
 
-Selections are stored in `%APPDATA%/ai-ide-hub/config.toml`. Each subsystem checks its flag at startup; React UI uses a `useFeature(flag)` hook; disabled subsystems unload cleanly without leaving processes or broken state.
+Selections stored in `%APPDATA%/ai-ide-hub/config.toml`. Each subsystem checks its flag at startup; `useFeature(flag)` hook in React; disabled subsystems unload cleanly.
 
-**Layer 2: Third-party extensions (load-time pluggable).** Extensions are assets with `kind: extension`. Five extension points:
+**Layer 2: Third-party extensions (load-time pluggable, WASM only in V1).** Five extension points:
 
 | Extension point | Adds | Trait |
 |---|---|---|
@@ -375,37 +757,44 @@ Selections are stored in `%APPDATA%/ai-ide-hub/config.toml`. Each subsystem chec
 | `eval-harness` | New eval method | `EvalHarness` |
 | `runtime` | Alternate runtimes/transports | `RuntimeProvider` |
 
-Two formats: WASM components (default, sandbox-safe via `wasmtime`) and native dylibs (high-perf, requires explicit user consent on first load). Manifests must be signed with `ed25519`; unsigned extensions show a yellow warning and require approval.
+**V1: WASM only.** Extensions are WASM components loaded via `wasmtime`. Native dylib extensions are deferred to V2 and will require explicit user consent + enhanced documentation. WASM provides sandbox safety and cross-platform compatibility without ABI instability. Manifests must be signed with `ed25519`; unsigned extensions show a yellow warning requiring user approval.
 
-### 7.2 Plugin SDK (V1)
+### 8.2 Plugin SDK (V1 — Internal First)
 
-Public Rust crate `ai-ide-hub-sdk` published to `crates.io` from day one. Exports:
+The `ai-ide-hub-sdk` crate is developed internally and used to author the five sample extensions before any public release. Publishing to `crates.io` happens only after:
 
-- The five extension-point traits.
-- WASM component bindings via `wit-bindgen` and `.wit` interface definitions.
-- A test harness for extension authors (`#[aih_test]` macro that loads an extension into a stub host).
-- Five sample extension repos under `extensions-samples/` (one per extension point) that double as documentation.
+1. The hub team has authored at least three production extensions through the SDK.
+2. The extension point interfaces have stabilized under real use.
+3. A concrete graduation criteria document is written into `docs/extensions/stability.md`.
 
-The SDK ships as `0.1.0` with explicit experimental labeling. Stability promises kick in at `1.0`, after the hub team has shipped at least three of its own extensions through the SDK and confirmed the design.
+This prevents publishing an API that breaks community extensions before the design is validated. The SDK ships as `0.1.0` on crates.io when those criteria are met, with explicit "experimental" labeling. The five `extensions-samples/` repos serve as documentation and dogfood.
 
-### 7.3 Cargo features
-
-The Rust crates use Cargo `[features]` so power users can compile lighter binaries:
+### 8.3 Cargo Features
 
 ```toml
 [features]
-default = ["all-adapters", "mcp-runtime", "composio", "improver", "telemetry"]
-all-adapters = ["claude-code", "claude-desktop", "codex", ...]
+default = ["all-v1-adapters", "mcp-runtime", "composio", "evals", "telemetry"]
+all-v1-adapters = ["claude-code", "codex", "antigravity", "vscode-copilot"]
 claude-code = []
 codex = []
-# etc.
+antigravity = []
+vscode-copilot = []
+# V1.1
+cursor = []
+windsurf = []
+cline = []
+roocode = []
+claude-desktop = []
+ms-copilot = []
 ```
 
-This is a polish item, not a V1 distribution feature; the public installer ships the full feature set.
+Public installers ship with the full feature set. Power users can compile lighter binaries.
 
-## 8. Doctor, diagnostics, and in-app documentation
+---
 
-### 8.1 Doctor engine
+## 9. Doctor, Diagnostics, and In-App Documentation
+
+### 9.1 Doctor Engine
 
 ```rust
 pub trait HealthCheck: Send + Sync {
@@ -415,7 +804,7 @@ pub trait HealthCheck: Send + Sync {
 }
 
 pub struct Diagnosis {
-    pub severity: Severity,           // ok | info | warn | error
+    pub severity: Severity,               // ok | info | warn | error
     pub summary: String,
     pub detail: String,
     pub remediation: Option<Remediation>,
@@ -424,67 +813,113 @@ pub struct Diagnosis {
 }
 ```
 
-V1 categories and indicative checks:
+### 9.2 Check Categories
 
-- **IDE**: detect works, install path writable, symlink permission (Windows), version supported.
-- **Asset**: files present, frontmatter valid, content hash matches, smoke test passes.
-- **MCP**: each server alive, heartbeat responsive, stdio not deadlocked, `localhost:7474` bound.
-- **Secrets**: keychain accessible, every required secret resolvable, Composio token not expired.
-- **Filesystem**: skills dir writable, free disk space, no orphaned symlinks.
-- **Network**: marketplace endpoints reachable, GitHub API rate-limit not exhausted.
+**IDE (per V1 adapter):**
+- Adapter detects IDE (binary found at expected path).
+- Install path writable by current user.
+- Symlink permissions sufficient (Windows requires developer mode or elevated privileges).
+- IDE version is a supported version (warn on unsupported; block on known-incompatible).
+- Installed skills are visible to IDE (`detect()` return includes them).
 
-Three surfaces:
-- CLI: `hub doctor` with optional `--json` output.
-- UI: Control Plane → Doctor tab, structured tree, inline auto-fix buttons.
-- Background: every 30 minutes, errors surface to the system tray.
+**Asset:**
+- Files present at install path.
+- Frontmatter valid against schema.
+- Content hash matches catalog record.
+- Smoke test passes.
+- Adapted skill: capabilities match the installed format's supported set.
+- Symlink target exists (detect drift when source asset is moved or deleted).
 
-### 8.2 Auto-fix library
+**MCP (expanded — highest Doctor priority):**
+- Each registered server has status `alive` (ping within 5 seconds).
+- Heartbeat responsive (ping round-trip < 500ms; warn if > 1000ms).
+- Stdio buffers not growing unboundedly (deadlock indicator).
+- No zombie processes from previous hub sessions.
+- Unified endpoint bound (`localhost:[PORT]/mcp` responds to OPTIONS).
+- Each server responds to `tools/list` within 5 seconds.
+- All declared tools are registered and callable.
+- Tool namespace collisions detected and flagged.
+- Port 7474 (or configured port) not in conflict with another process.
+- MCP event log: crash rate per server over last 24 hours (warn if > 3 crashes).
+- Response sizes: flag any server with >50KB average response (token optimizer should be enabled).
 
-Every `Diagnosis` may carry an `AutoFixFn`. Built-in fixes V1:
+**Secrets:**
+- Keychain accessible (no locked keychain on macOS, credential store accessible on Windows).
+- Every `requires.secrets` item resolvable at runtime.
+- Composio token not expired (check expiry without decrypting; use stored metadata).
+- No secrets stored outside keychain (scan config files for common API key patterns as a safety check).
 
-- Re-symlink + restart Claude Code when a skill is installed but invisible.
-- Re-pull and reset config when an MCP server keeps crashing.
+**Filesystem:**
+- Asset repository directory writable.
+- No orphaned symlinks (targets that no longer exist in the blob store).
+- Free disk space > 500MB (warn); < 100MB (error).
+- Blob store GC not blocked (check last GC timestamp).
+
+**Network:**
+- Marketplace endpoints reachable (one ping per configured source, cached 5 minutes).
+- GitHub API rate limit not exhausted (check `X-RateLimit-Remaining`; warn if < 100).
+- Composio endpoint reachable if Composio is enabled.
+
+### 9.3 Auto-Fix Library
+
+Every `Diagnosis` may carry an `AutoFixFn`. V1 built-in fixes:
+
+- Re-symlink + Doctor-triggered install when a skill is installed but invisible to IDE.
+- Re-pull and reset config when an MCP server keeps crashing (pull latest from source, overwrite config).
+- Restart McpHost when port binding is lost.
+- Kill orphaned MCP child processes from a previous hub session.
 - Relocate to canonical Windows path when wrong path detected.
-- Drift resolver: diff the installed file against the cataloged version and prompt revert / accept / fork.
+- Drift resolver: diff installed file against cataloged version; prompt revert / accept / fork.
+- Re-run Composio OAuth flow when token is expired.
+- Trigger blob store GC when disk space is low.
+- Repair broken symlink: re-create symlink or fall back to copy.
 
-Every auto-fix runs under `--dry-run` first when invoked from UI. All fixes log to `audit_log`.
+Every auto-fix:
+1. Runs a `--dry-run` simulation first when invoked from UI (shows what would change).
+2. Requires explicit user confirmation for destructive actions.
+3. Logs to `audit_log` with before/after state.
 
-### 8.3 In-app docs
+### 9.4 Doctor Surfaces
 
-Source: MDX files in `docs/` at the repo root. Bundled into the binary via `include_dir!`. Rendered in-app by a small MDX renderer. Same files render to a public website (when the project goes OSS) and to `cargo doc`.
+Three access surfaces:
+- **CLI**: `hub doctor [--category mcp|ide|asset|secrets|fs|network] [--json]`
+- **UI**: Control Plane → Doctor tab. Structured severity tree; inline auto-fix buttons.
+- **Background**: every 30 minutes, errors surface to the system tray. MCP crashes surface immediately.
 
-Structure:
+### 9.5 In-App Documentation
+
+Source: MDX files in `docs/` bundled via `include_dir!`. Rendered in-app. Same files render to the public OSS website.
+
 ```
 docs/
 ├── getting-started/
 ├── concepts/
-├── ide-targets/
+├── ide-targets/                    (4 V1 + 6 V1.1 targets)
 ├── subsystems/
+│   ├── mcp-runtime.mdx             deep coverage of §6.6 design
+│   ├── doctor.mdx
+│   ├── token-optimizer.mdx
+│   └── skill-creator.mdx
 ├── reference/
 ├── extensions/
+│   └── stability.md                SDK graduation criteria
 └── troubleshooting/
+    ├── mcp-common-errors.mdx       maps each HubMcpError code to fix steps
+    └── install-failures.mdx
 ```
 
 Three access patterns:
-1. `Cmd/Ctrl+K` opens a fuzzy search over docs + catalog + commands.
-2. `?` icon on every UI panel deep-links to the relevant doc page.
-3. Doctor errors surface a "Read the docs" link to the exact page anchor.
+1. `Cmd/Ctrl+K` fuzzy search over docs + catalog + commands.
+2. `?` icon on every panel deep-links to the relevant doc page.
+3. Doctor errors include `docs_link` to the exact page anchor.
 
-Asset-level docs (each asset's own `SKILL.md` and `README.md`) render inline in the Catalog detail pane when an asset is selected.
+---
 
-## 9. Skill Creator v2, evals, and auto-improvement
+## 10. Eval Harnesses
 
-### 9.1 Skill Creator v2 integration
+The eval system in V1 is a **benchmarking tool only**. It measures asset performance; it does not generate candidates, modify assets, or run sandboxed trials. The auto-improvement loop (candidate generation, E2B execution, human diff approval) is V2.
 
-Three modes:
-
-- **Embedded**: hub bundles Skill Creator v2 logic as a vendored skill. New Skill in Workbench launches a side-pane wizard that calls the local Anthropic SDK; output writes to the skills directory and registers in the registry.
-- **Companion**: if Claude Code is installed locally, Workbench can hand off to its Skill Creator v2 in a terminal pane (via `tauri-plugin-shell`); files are imported on completion.
-- **Custom**: Workbench Monaco editor with kind-specific templates. Manual SKILL.md scaffolding plus a sidecar `evals.yaml`.
-
-All three produce the same `Asset` schema.
-
-### 9.2 Eval harnesses
+### 10.1 Trait
 
 ```rust
 pub trait EvalHarness: Send + Sync {
@@ -494,85 +929,108 @@ pub trait EvalHarness: Send + Sync {
 }
 ```
 
-V1 harnesses:
+### 10.2 V1 Harnesses
 
-- `skill-prompt-eval` — runs a skill against `(input, expected_signal)` pairs, scores via LLM-as-judge.
-- `mcp-tool-eval` — calls MCP tools with fixture inputs, asserts shape and latency.
-- `prompt-pack-eval` — coherence and format compliance.
-- `agents-md-eval` — convergence-time-with-vs-without comparison.
+- `skill-prompt-eval`: runs a skill against `(input, expected_signal)` pairs; scores via LLM-as-judge. V1 dataset priority: 20 starter skills × 5–10 fixtures each.
+- `mcp-tool-eval`: calls MCP tools with fixture inputs; asserts shape and latency.
+- `prompt-pack-eval`: coherence and format compliance.
+- `agents-md-eval`: convergence-time comparison (with vs. without AGENTS.md).
 
-Datasets live at `assets/<id>/evals/` for small fixtures or in a content-addressed local blob store for large ones.
+Datasets live at `assets/<id>/evals/` for small fixtures or in the content-addressed blob store for large ones.
 
-### 9.3 Auto-improvement loop
+### 10.3 Eval Results Usage
 
-Strict invariant: **never modifies production assets autonomously**.
+Eval results are used for: Catalog sort-by-eval-score, Doctor "asset score regressed" alerts, token optimizer impact display (before/after optimizer enable), and user-facing benchmarks in the asset detail pane. No autonomous modification of assets based on eval results in V1.
 
-Pipeline:
+---
 
-1. **Trigger**: weekly cron, on-demand, or on Doctor-detected score regression.
-2. **Candidate generation**: Skill Creator v2 re-runs against the target asset using captured failures as new training signal, producing N variants in a sandbox directory.
-3. **Eval**: each candidate runs against the asset's dataset plus a regression dataset of historical inputs. Any regression on any metric rejects the candidate.
-4. **Sandbox trial**: surviving candidates execute in an E2B microVM (with local Docker fallback) under timeout, memory, and network limits.
-5. **Human approval**: UI surfaces a diff view with eval deltas, security scan, sandbox traces. User clicks **Promote** or **Reject**. Promotion creates a new version row; old version stays for rollback.
-6. **Audit**: every step recorded in `eval_runs` and `audit_log`.
+## 11. MCP Event Logging
 
-Disabled by default. User opts in per-asset or globally in Settings → Auto-Improvement.
+### 11.1 Why Not Full Payload Logging
 
-### 9.4 Telemetry
+The original v1.0 spec logged every MCP tool call with a `log_blob BLOB` directly in SQLite to power the auto-improvement loop. This approach has two compounding problems:
 
-Events: `install`, `uninstall`, `tool_call`, `eval_run`, `doctor_check`, `auto_fix_applied`, `optimization_applied`. Stored locally in SQLite. Powers candidate selection, popularity scoring, Doctor alerts ("MCP server crashed 4 times today"), and the token-optimizer impact display.
+1. **Database bloat**: MCP tool responses frequently include large code blocks, base64-encoded images, or paginated data. Logging every payload can cause the SQLite database to reach gigabytes within days of active use, degrading catalog query performance for the entire UI.
+2. **The primary consumer (auto-improvement) is now V2**: without candidate generation and the improvement pipeline, full payload logging has no justified consumer in V1.
 
-Optional opt-in (V2+, behind a flag) to anonymized cloud aggregation.
+### 11.2 V1 Lightweight Solution
 
-## 10. UX, security, and governance
+The `mcp_events` table (§5.3) stores metadata only:
 
-### 10.1 Primary screens
+| Column | Purpose |
+|---|---|
+| `server_id` | Which MCP server handled the call |
+| `tool_name` | Which tool was invoked |
+| `status` | ok / error / timeout / crash |
+| `latency_ms` | Response time for performance tracking |
+| `input_tokens` | Token count of the tool call input |
+| `output_tokens` | Token count of the response (post-optimization) |
+| `error_code` | Structured error type if failed |
+| `expires_at` | 30-day TTL for automatic purge |
 
-**Catalog** (default landing): top bar full-text search plus filter chips (kind, IDE target, capability, trust tier, popularity range, optimizer compatibility). Card grid: name, author, stars, downloads, composite eval score, installed status. Sort: relevance / stars / downloads / recently-updated / eval-score / least-context-cost. Right detail pane on selection: rendered `SKILL.md` + `README.md` + screenshots from `assets/` + multi-target install button.
+This metadata is sufficient for all V1 consumers:
+- **Doctor alerts**: detect crash rates, latency regressions, error patterns.
+- **Token optimizer display**: before/after token savings without storing actual content.
+- **Popularity scoring**: which tools are used most frequently.
+- **Telemetry**: aggregate usage statistics (local only in V1).
 
-**Workbench**: Monaco split-pane. Left tree: file structure of the active asset folder. Right: editor + frontmatter validator + eval runner + preview pane simulating how Claude/Codex would consume the asset. New Skill launches Skill Creator v2. Build / Test / Publish action bar.
+### 11.3 Retention and Cleanup
 
-**Control Plane** with three tabs:
+A background Tokio task runs nightly:
 
-- *Doctor*: structured health tree, severity-colored, with auto-fix buttons inline.
-- *MCP*: running servers, restart controls, log tail, unified-endpoint URL with copy button, per-server resource graphs.
-- *Improver*: eval queue, candidate diffs, promote/reject buttons, telemetry charts of token savings + score impacts.
+```sql
+DELETE FROM mcp_events WHERE expires_at < datetime('now');
+```
 
-Plus: Settings (features, IDEs, secrets, theme, optimizer aggressiveness), Onboarding (first-run wizard), Command Palette (Cmd/Ctrl+K).
+The `idx_mcp_events_expires` index makes this O(deleted rows), not O(total rows). Maximum table size at 10,000 calls/day × 30 days × ~200 bytes/row ≈ 60MB — well within acceptable SQLite performance bounds.
 
-Theme tokens come from the existing HTML mockup at `Docs/ai-ide-hub-plan.html`: warm cream `#f7f6f2`, surface `#f9f8f5`, primary teal `#01696f`, plus the Cabinet Grotesk + Satoshi font pair.
+### 11.4 V2 Full Logging Path
 
-### 10.2 Security model (defense in depth)
+When the auto-improvement loop is built in V2, full request/response payloads will be stored in the content-addressed blob store (not SQLite), with `mcp_events.log_ref` pointing to the blob SHA-256. V1 already includes a nullable `log_ref` column stub ready for this, but never populates it.
 
-Mapped from the five vulnerability categories in *AI IDE Asset Hub: System Design and Strategy Report*:
+---
 
-1. **Context integrity**: manifests validated against schema; SKILL.md parsed in strict mode; marketplace-fetched content stored content-addressable so tampering is detectable.
-2. **Authentication**: keychain-only secret storage; Composio for OAuth; never store API keys in SQLite or files; per-asset secret scoping.
-3. **Privilege escalation**: each Rust subsystem runs least-privileged; MCP processes spawn with restricted env vars and working directory; symlink validation rejects paths that escape the configured skills dir.
-4. **Supply chain**: `codex-plugin-scanner` runs on every install and warns on assets unscanned >30 days; signed packages preferred; unsigned assets carry a yellow warning badge.
-5. **Context overload**: MCP responses passed through a tokenization proxy when >50KB; oversized responses summarized + linked rather than pasted into LLM context. See §11 for the full token optimizer.
+## 12. UX, Security, and Governance
 
-### 10.3 Governance
+### 12.1 Primary Screens
 
-- **Audit log**: every install/uninstall/promote/auto-fix/secret-access logged with timestamp, source (UI/CLI/scheduled/extension), actor, before/after. Stored immutable in `audit_log`. Viewable in Control Plane → Settings → Audit Log; exportable as JSON.
-- **Trust tiers**: assets tagged `verified` (signed + scanned + eval'd), `community` (scanned + reviewed), `experimental` (else). Catalog UI shows trust badge prominently. Settings has a "block experimental" toggle.
-- **Workspace mode (V2 readiness)**: every table includes a nullable `workspace_id` column so V2 can layer in shared registries without migration pain.
+**Catalog** (default landing): full-text search + filter chips (kind, IDE target, capability, trust tier, popularity range, optimizer compatibility, compatibility status). Card grid: name, author, stars, downloads, composite eval score, installed status, compatibility badge. Sort: relevance / stars / downloads / recently-updated / eval-score / least-context-cost. Right detail pane: rendered `SKILL.md` + `README.md` + screenshots + multi-target install button + Copy Skill button.
 
-### 10.4 Documentation deliverables
+**Workbench**: Monaco split-pane. Left tree: active asset file structure. Right: editor + frontmatter validator + eval runner + preview pane. New Skill launches Skill Creator v2 wizard. Import from Clipboard action. Build / Test / Publish action bar.
 
-Bundled in the binary and on the public site:
+**Control Plane** (three tabs):
+- *Doctor*: structured health tree, severity-colored, with auto-fix buttons inline and deep-links to docs.
+- *MCP*: running servers, restart controls, log tail (from `mcp_events`), unified-endpoint URL + port with copy button, per-server crash rate and latency graphs, namespace conflict warnings.
+- *Updates*: per-module update status, pending updates, update history, rollback buttons. (See §14.)
 
-- Asset reference (full schema + worked examples per kind).
-- IDE target reference (10 IDEs: detection logic, install paths, gotchas, troubleshooting).
-- Extension SDK guide (quickstart + per-extension-point how-to + 5 samples).
-- CLI reference (every `hub` subcommand with examples).
-- Doctor check reference (every check with what it detects and how to fix).
-- API reference (`cargo doc` output for `ai-ide-hub-sdk` plus TypeScript types for the React side).
-- Security model (threat model, mitigations, out-of-scope).
+**Settings**: features, IDEs, secrets, theme, optimizer aggressiveness, MCP port, update schedule, audit log export.
 
-## 11. Token optimizer
+**Onboarding** (first-run wizard): IDE detection → enable features → connect Composio (optional) → Skills-Manager migration (if detected) → install first skills. Target: <90 seconds for a fresh user with no prior tools installed.
 
-### 11.1 Placement
+**Command Palette** (`Cmd/Ctrl+K`): fuzzy search over docs + catalog + commands.
+
+Theme tokens: warm cream `#f7f6f2`, surface `#f9f8f5`, primary teal `#01696f`, Cabinet Grotesk + Satoshi font pair.
+
+### 12.2 Security Model (Defense in Depth)
+
+1. **Context integrity**: manifests validated against JSON Schema; SKILL.md parsed strict; marketplace content stored content-addressed.
+2. **Authentication**: keychain-only secrets; Composio for OAuth; never store API keys in SQLite; per-asset secret scoping at process boundary.
+3. **Privilege escalation**: Rust subsystems run least-privileged; MCP processes spawn with restricted env vars; symlink validation rejects paths escaping the configured skills directory.
+4. **Supply chain**: `codex-plugin-scanner` on every install; warn on assets unscanned >30 days; signed packages preferred; unsigned assets carry yellow warning badge.
+5. **Context overload**: MCP responses >50KB pass through token optimizer or are truncated. (See §6.6.7.)
+6. **Extension safety**: WASM extensions run in wasmtime sandbox with restricted capabilities (no filesystem or network access beyond declared permissions).
+
+### 12.3 Governance
+
+- **Audit log**: every install/uninstall/promote/auto-fix/secret-access/update/rollback logged with timestamp, source, actor, before/after. Stored immutable in `audit_log`. Viewable in Settings → Audit Log; exportable as JSON.
+- **Trust tiers**: `verified` (signed + scanned + eval'd), `community` (scanned + reviewed), `experimental` (else). Prominent trust badge in Catalog. Settings: "block experimental" toggle.
+- **Workspace mode (V2 readiness)**: `workspace_id` column on every applicable table.
+
+---
+
+## 13. Token Optimizer
+
+### 13.1 Placement
 
 `runtime::optimizer` intercepts at four chokepoints:
 
@@ -583,113 +1041,223 @@ Bundled in the binary and on the public site:
 | Prompt packs | Slash-command output before model | Strip boilerplate, dedupe, abbreviate |
 | Context bundles | Files fed into AGENTS.md/CLAUDE.md scope | Extract relevant ranges instead of full files |
 
-Each chokepoint is opt-in independently; all share the same global aggressiveness setting.
-
-### 11.2 Strategies
+### 13.2 Strategies (V1)
 
 | Strategy | Approach | Typical savings | Default |
 |---|---|---|---|
-| Lossless | Dedupe, whitespace normalization, comment stripping | 15-30% | ON |
-| Structural | Section pruning by relevance scoring; pagination; Progressive Disclosure | 30-60% | OFF (opt-in per asset) |
-| Compressive | LLMLingua-2-style coarse-to-fine via small local or remote model | 50-80% | OFF (explicit enable + warning) |
+| Lossless | Dedupe, whitespace normalization, comment stripping | 15–30% | ON |
+| Structural | Section pruning by relevance scoring; pagination; Progressive Disclosure | 30–60% | OFF (opt-in per asset) |
+| Compressive | LLMLingua-2-style via small local model | 50–80% | **V2 only** |
 
-Each strategy is a Rust trait impl. Custom strategies plug in via the SDK (§7.2).
+The compressive strategy requires a local model runtime (model selection and runtime — candle vs. mistral.rs vs. remote API — requires a dedicated design spike before V2 implementation begins). Shipping the compressive strategy without resolving this dependency would introduce a third-party API latency on every MCP call, which conflicts with the hub's local-first design.
 
-### 11.3 Aggressiveness slider
+Each strategy is a Rust trait impl. Custom strategies plug in via the SDK (§8.1).
+
+### 13.3 Aggressiveness Slider
 
 Settings → Token Optimizer:
 - ON/OFF toggle.
-- 0-100% aggressiveness slider that composes which strategies activate. 0 = none. 30 = lossless only. 60 = + structural. 80 = + compressive.
+- 0–100% slider. 0 = none. 30 = lossless only. 60 = + structural. (80+ = compressive, available in V2.)
 - Visible "currently active strategies at this level" list.
-- Visible "last 7 days saved tokens (~$N at Opus pricing)" counter.
-- Visible "eval score impact: -X.X%" measured against the user's actual workload.
-- Per-asset overrides: each asset can declare `optimizer_max_level: lossless | structural | compressive` in its manifest. Global slider can never exceed the asset's declared cap.
+- Visible "last 7 days: N tokens saved (~$X at Opus pricing)" counter.
+- Visible "eval score impact: ±X.X%" measured against installed assets with datasets.
+- Per-asset overrides: `optimizer_max_level` in manifest caps the global slider for that asset.
 
-### 11.4 Eval-coupled trade-off display
+### 13.4 Eval-Coupled Trade-off Display
 
-Every aggressiveness change triggers an eval delta run for installed assets that have datasets. The UI surfaces score impact in real numbers, not abstract percentages. If a setting hurts a critical skill, a banner suggests a per-asset override before further dialing.
+Every aggressiveness change triggers an eval delta run for installed assets that have datasets. Score impact is displayed in real numbers. If a setting hurts a critical asset's score, a banner suggests a per-asset override.
 
-### 11.5 Telemetry
+---
 
-`optimization_applied { strategy, before_tokens, after_tokens, asset_id, request_hash }` events drive:
+## 14. Auto-Update System
 
-- The savings counter.
-- Per-strategy savings breakdowns in Control Plane.
-- Auto-improvement candidate selection — score regressions after optimizer engages flag the affected asset for human review.
+### 14.1 App Binary Updates
 
-## 12. Acceptance criteria for V1
+The hub uses the Tauri updater plugin for self-updates:
+
+- Checks for updates at launch and once per day.
+- Downloads and verifies the update in the background.
+- Prompts user to restart and apply update; never applies silently.
+- **Rollback**: on first launch after an update, runs a self-check (Doctor smoke suite). If any critical checks fail, surfaces a "Restore previous version" button. Previous binary is retained for 7 days in the blob store.
+- Update channel: `stable` (default) or `beta` (opt-in in Settings).
+
+### 14.2 Module Update Types
+
+Different modules warrant different update strategies:
+
+| Module | Strategy | Schedule | Trigger |
+|---|---|---|---|
+| App binary | Tauri updater | Daily check | Manual restart to apply |
+| Seed assets (skills, MCP configs) | Scheduled pull | Weekly | Also on marketplace source webhook |
+| In-app documentation (MDX) | Bundled with app binary | On app update | — |
+| MCP server configs | Webhook (if source supports) + scheduled | Weekly fallback | Source webhook push |
+| IDE adapter logic | Bundled with app binary | On app update | — |
+| Security scanner definitions | Scheduled pull | Daily | — |
+| Eval datasets | Scheduled pull | Monthly | On-demand in Workbench |
+
+### 14.3 Per-Module Update Scheduling
+
+The `module_updates` table (§5.3) tracks each module's update state. The update scheduler:
+
+1. On startup: read `module_updates`; determine which modules are due for update based on `last_checked` and their `update_strategy`.
+2. For `webhook` modules: register the webhook handler; only check on webhook delivery.
+3. For `scheduled` modules: queue a background update task for each due module.
+4. Updates run sequentially per module to prevent resource contention.
+5. Each update creates a rollback record in `module_updates.rollback_version` pointing to the pre-update blob store entry.
+
+### 14.4 Rollback
+
+Every module update that modifies on-disk content:
+1. Backs up current content to blob store before applying update.
+2. Records `rollback_version` (blob SHA-256) in `module_updates`.
+3. On rollback request (Doctor auto-fix or manual from Control Plane → Updates): restores from blob store, reverts `module_updates.current_version`.
+4. Logs to `audit_log`.
+
+Rollback is available for 30 days post-update (after which the blob is GC'd unless pinned).
+
+### 14.5 Update Notification UI
+
+Control Plane → Updates tab:
+- **Pending**: modules with available updates (count badge on tab).
+- **Apply all**: batch-apply pending updates with confirmation.
+- **Module list**: per-module status, last updated, current version, available version.
+- **History**: last N updates with timestamps, versions, and rollback buttons.
+- Tray icon badge when updates are available.
+
+---
+
+## 15. Skills-Manager Migration
+
+The onboarding wizard detects Skills-Manager.exe by checking:
+- Windows: `%LOCALAPPDATA%/Programs/skills-manager/` or registry entries.
+- macOS/Linux: `~/.skills-manager/` or equivalent paths.
+
+If found, the migration wizard:
+
+1. **Reads** Skills-Manager's asset database (attempts common schema patterns; falls back to directory scanning of known skill folders if schema is unreadable due to closed-source format).
+2. **Presents** a list of detected skills and symlinks with checkboxes.
+3. **Imports** selected skills into the hub registry: assigns manifest scaffolding, computes content hash, assigns `community` trust tier (since Skills-Manager items are unverified).
+4. **Deconflicts**: any imported skill with the same ID as a seed asset goes through the conflict resolution flow (§6.3.2).
+5. **Offers to disable** Skills-Manager's auto-sync for imported skills to prevent conflicts. Does not uninstall Skills-Manager.
+6. All migration actions logged to `audit_log` with source `migration`.
+
+If Skills-Manager's format cannot be parsed, the wizard falls back to a directory import: user specifies a folder, the hub scans for `SKILL.md` files, and imports all valid manifests.
+
+---
+
+## 16. Acceptance Criteria for V1
 
 V1 is shippable when **all** of the following hold:
 
 1. `hub` desktop app installs cleanly on Windows, macOS (Intel + Apple Silicon), and Linux (`.deb`, `.AppImage`, `.rpm`).
 2. First-launch onboarding completes for a fresh user in under 90 seconds end-to-end.
-3. All 250+ seed assets are searchable, sortable, and installable on at least one supported IDE; install-path verification tests pass for every (asset, IDE, platform) triple in CI.
-4. All 10 IDE adapters detect and install in CI integration tests.
-5. MCP runtime spawns and supervises Composio, Firecrawl, Playwright, E2B, GitHub, and Figma simultaneously; unified `localhost:7474/mcp` endpoint responds correctly to MCP protocol.
-6. Composio OAuth flow completes end-to-end and writes a token to keychain; subsequent runs reuse without re-auth.
-7. Skill Creator v2 (embedded mode) produces a valid asset that registers and runs.
-8. Doctor produces structured diagnoses for at least 30 built-in checks; auto-fix executes correctly for each fix it offers.
-9. Auto-improvement loop runs end-to-end on at least one asset: eval → candidate → sandbox → human approval → version bump.
-10. In-app documentation renders all `docs/` MDX; Cmd/Ctrl+K palette finds documents, assets, and commands.
-11. Plugin SDK published to `crates.io` at `0.1.0`; five sample extensions build, install, and run.
-12. Token optimizer measurably reduces tokens on at least one MCP tool response and one skill load; aggressiveness slider impacts evals as advertised.
-13. CLI (`hub` binary) supports `install`, `uninstall`, `list`, `doctor`, `mcp`, `evals`, `extensions` subcommands with `--json` output for scripting.
-14. Audit log records all required event types; export-to-JSON works.
-15. Telemetry stays local-only by default; opt-in upload (V2 feature) is disabled in V1 binaries.
+3. 50 priority seed assets are searchable, sortable, and installable on at least one V1 adapter; smoke-tier install-path tests pass for all (asset, adapter, platform) triples in CI.
+4. All 4 V1 IDE adapters detect and install in CI integration tests. (Antigravity adapter passes or ships as a stub with documented manual fallback.)
+5. MCP runtime spawns and supervises Composio, Firecrawl, Playwright, E2B, GitHub, and Figma simultaneously; unified `localhost:[PORT]/mcp` endpoint responds correctly to MCP protocol.
+6. MCP runtime survives: server crash + auto-restart, concurrent requests from two IDE clients, a deliberately deadlocked server (detected and restarted within 10 seconds), and a port conflict (fallback to next port).
+7. Doctor reports the correct health status for all MCP checks after each of the above failure scenarios.
+8. Composio OAuth flow completes end-to-end; token stored to keychain; subsequent runs reuse without re-auth.
+9. Skill Creator v2 watch-and-sync callback: a skill authored in Claude Code is auto-detected, validated, and offered for cross-IDE installation.
+10. Copy Skill workflow: clipboard output for each of the 4 V1 adapter formats is correctly formatted.
+11. Import from Clipboard: a pasted skill with valid frontmatter imports, diffs against catalog version, and re-installs correctly.
+12. Cross-IDE compatibility: a `SKILL.md` skill installs to VS Code Copilot and Codex with correct format adaptation and capability-mismatch warnings.
+13. Conflict resolution: all three conflict types (MCP name, skill ID, install path) surface the correct dialog and execute each resolution option correctly.
+14. Symlink-first: installs create symlinks by default; automatic fallback to copy is exercised and verified in CI.
+15. Doctor produces structured diagnoses for 30+ built-in checks; auto-fix executes correctly for each fix it offers.
+16. In-app documentation renders all `docs/` MDX; `Cmd/Ctrl+K` palette finds documents, assets, and commands.
+17. Plugin SDK: five WASM sample extensions build, install, and run.
+18. Token optimizer: lossless and structural strategies measurably reduce tokens; aggressiveness slider impacts evals as advertised.
+19. CLI supports `install`, `uninstall`, `list`, `doctor`, `mcp`, `evals`, `extensions` subcommands with `--json` output.
+20. Audit log records all required event types; JSON export works.
+21. App auto-update: update check, download, apply, and rollback all function end-to-end in a test environment.
+22. Module updates: at least one asset module and the security scanner update on schedule; rollback restores previous version.
+23. Skills-Manager migration wizard: detects a test Skills-Manager installation and imports skills correctly.
+24. MCP event log: `mcp_events` table populates correctly on tool calls; 30-day cleanup job runs and removes expired rows.
+25. Telemetry stays local-only; no outbound upload in V1 binaries.
 
-## 13. Open questions and risks
+---
 
-### 13.1 Open questions
+## 17. Open Questions and Risks
 
-- **Plugin SDK stability commitment.** Ship as `0.1.0` with experimental warnings; `1.0` after the hub team has authored at least three of its own extensions and confirmed the design. Concrete graduation criteria need to be written down before V1 ships.
-- **Eval dataset curation.** 250+ seed skills × at least 5-10 fixture examples each is roughly 1500-2500 hand-curated examples. V1 prioritizes the 20-skill starter bundle and 6 V1 MCP servers; the rest come from telemetry-driven crowdsourcing post-V1.
-- **Compressive optimizer model choice.** LLMLingua-2 requires a small local model. Local model selection (Phi-3-mini? Llama-3.2-1B?) and runtime (`candle`? `mistral.rs`? remote API only?) is a TBD that needs a Phase 2 design spike.
-- **Extension dylib trust UX.** "Allow this dylib to load?" prompts are easy to dismiss without thinking. Need to design the friction carefully so it's neither annoying nor easily bypassed.
-- **Marketplace API rate limits.** GitHub's API limits will throttle catalog updates if we crawl naively. Need to design caching and incremental updates carefully.
+### 17.1 Open Questions
 
-### 13.2 Risks
+- **Antigravity integration paths**: Antigravity's public integration API and config schema must be confirmed before adapter development begins. If documentation is unavailable, coordinate directly with the Antigravity team or ship the adapter as a stub.
+- **Plugin SDK stability commitment**: Build 3+ internal extensions before publishing `0.1.0`. Write concrete graduation criteria in `docs/extensions/stability.md` before V1 ships.
+- **Eval dataset curation**: V1 ships 20-skill × 5–10 fixtures starter bundle. Full 250+ asset coverage comes post-V1 via telemetry-driven crowdsourcing.
+- **Compressive optimizer model choice**: V2 design spike required. Candidates: Phi-3-mini, Llama-3.2-1B via candle or mistral.rs, or remote API fallback. Do not begin V2 implementation without resolving runtime selection.
+- **Extension dylib trust UX (V2)**: The friction between "allow this dylib to load" and "dismiss without thinking" must be carefully designed for V2. Proposal: require a separate one-time OS-level approval dialog distinct from the in-app flow.
+- **Marketplace API rate limits**: Design caching and incremental update strategy before V1.1 ships the full 250-asset catalog. Cache marketplace responses; use ETags; schedule crawls off-peak.
+- **Antigravity format spec**: If Antigravity uses a non-public workflow format, the compatibility layer in §7.4 will need reverse-engineered format mappings or direct vendor collaboration.
+
+### 17.2 Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| MCP runtime is more complex than estimated | Medium | High | Reference `mcp-cli` crate and the official MCP SDKs; start integration-testing in week 2 |
-| 10 IDE adapters is too much surface for V1 | Medium | Medium | Each adapter is a plain trait impl; ship with stubs that say "coming soon" if a tool target slips, rather than blocking V1 |
-| Plugin SDK design proves wrong after release | Medium | High | Keep at `0.x` for V1; build three internal extensions before promising stability |
-| Auto-improvement evals are noisier than expected | High | Medium | Mandatory human-approval gate is the safety net; the loop is opt-in per asset |
-| Tauri 2 breaking changes during build | Low | Medium | Pin to a Tauri 2 minor version; track upstream changelogs |
-| Single-developer velocity insufficient for 18-22 weeks | Medium | High | Phase planning must be honest about what slips first; auto-improvement is the natural first deferral |
+| MCP runtime more complex than estimated | Medium | High | §6.6 pre-build design reduces unknown unknowns; start integration testing in week 2 |
+| Antigravity adapter blocked by missing docs | Medium | Low (V1 ships stub) | Stub ships; full impl in V1.1 if unblocked |
+| Plugin SDK design proves wrong | Medium | Medium | WASM-only reduces surface; internal-first strategy; `0.x` buys breakage latitude |
+| Eval harnesses noisier than expected | High | Low (no auto-modification in V1) | Benchmarking only; no autonomous action on noisy evals |
+| Tauri 2 breaking changes during build | Low | Medium | Pin to specific Tauri 2 minor version; track upstream changelogs |
+| Single-developer velocity | High | High | V1.1 exists as a pressure valve; 4 adapters instead of 10; auto-improvement deferred |
+| Symlink permission issues on Windows | High | Low | Copy fallback is the mitigation; Doctor check identifies and auto-fixes |
+| Skills-Manager format unreadable | Medium | Low | Fallback to directory scan; migration is a convenience, not a blocker |
 
-### 13.3 Out of scope (explicit, to prevent scope creep)
+### 17.3 Explicit Non-Scope (Anti-Scope-Creep)
 
 - Cloud sync, team workspaces, hosted backend (V2).
+- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2).
+- Native dylib extensions (V2 with explicit user consent).
+- Compressive token optimizer (V2 after model runtime design spike).
 - Mobile clients (V3 if at all).
-- Integrated AI chat for testing skills (Skills-Manager's roadmap, not ours).
+- Integrated AI chat interface for testing skills.
 - Replacing any IDE's own UI.
 - Becoming a model gateway / API router.
 
-## 14. Glossary
+---
 
-- **Adapter** — Rust impl of `IdeAdapter` for a specific IDE (Claude Code, Cursor, etc.).
+## 18. Phased Roadmap
+
+| Phase | Focus | Target Duration | Gating Criterion |
+|---|---|---|---|
+| **V1** | 4 adapters + MCP runtime + catalog (50 assets) + Doctor + Skill Creator + manual edit + auto-update + conflict resolution + migration | 12–16 weeks | All 25 AC pass; clean install on 3 platforms |
+| **V1.1** | Remaining 6 adapters + full 250 asset catalog + extended test matrix | 6–8 weeks post-V1 | All V1.1 adapters pass CI; smoke + extended tiers pass |
+| **V2** | Auto-improvement loop + compressive optimizer + plugin SDK public release + dylib extensions + workspace/sync | Separate planning cycle | V1.1 stable for 30+ days; compressive optimizer design spike complete |
+| **V3** | Team governance, hosted options, mobile | TBD | V2 stable |
+
+---
+
+## 19. Glossary
+
+- **Adapter** — Rust impl of `IdeAdapter` for a specific IDE (Claude Code, Codex, etc.).
 - **Asset** — anything cataloged: skill, MCP server, agent, prompt pack, IDE rule, webhook template, script, policy pack, AGENTS.md, extension.
-- **Composio** — managed OAuth platform for 250+ enterprise services. Used as a single consent layer.
-- **Doctor** — the diagnostic engine and its CLI/UI surfaces.
-- **E2B** — secure cloud microVM service for sandboxed code execution.
-- **Eval harness** — reusable evaluation engine; pluggable per asset kind.
+- **Blob store** — content-addressed on-disk file store for large objects (eval logs, rollback snapshots). Files addressed by SHA-256; never stored in SQLite.
+- **Composio** — managed OAuth platform for 250+ enterprise services. Used as single consent layer.
+- **Doctor** — diagnostic engine and its CLI/UI surfaces.
+- **E2B** — secure cloud microVM service for sandboxed code execution. (V2 only in revised scope.)
+- **Eval harness** — reusable benchmarking engine; pluggable per asset kind. V1: benchmarks only.
 - **Hub** — this app.
-- **IDE target** — one of the 10 AI dev tools the hub installs assets into.
-- **MCP** — Model Context Protocol; the de facto standard for connecting LLMs to tools.
+- **IDE target** — one of the AI dev tools the hub installs assets into. V1: Claude Code, Codex, Antigravity, VS Code Copilot.
+- **MCP** — Model Context Protocol; standard for connecting LLMs to tools.
+- **McpHost** — Tokio-based supervisor managing MCP child processes and the unified endpoint.
 - **Progressive Disclosure** — Anthropic's three-stage skill loading pattern (metadata → instructions → resources).
-- **SKILL.md** — the de facto manifest format for portable skills across Claude Code, VS Code/Copilot, Codex, and Gemini-compatible tools.
-- **Token optimizer** — runtime subsystem that reduces tokens fed to LLMs at four chokepoints, configurable by aggressiveness.
-- **Trust tier** — `verified` / `community` / `experimental` labels surfaced in the Catalog UI.
+- **SKILL.md** — de facto manifest format for portable skills across Claude Code, VS Code/Copilot, Codex, and Gemini-compatible tools.
+- **Symlink-first** — install strategy that creates OS symlinks into the hub's central asset store; falls back to file copy on error or platform limitation.
+- **Token optimizer** — runtime subsystem reducing tokens at four chokepoints. V1: lossless + structural only.
+- **Trust tier** — `verified` / `community` / `experimental` labels surfaced in Catalog UI.
 - **Workspace** (V2) — shared registry scope; not present in V1, but every table column ready.
 
-## 15. References
+---
 
-This spec synthesizes four reference documents at `L:/Projects/Skills App/Docs/`:
+## 20. References
 
-1. *AI IDE Asset Hub: System Design and Strategy Report* — strategic foundation, 5-vulnerability security model, ranked recommendations.
-2. *AI IDE Skills, Plugins, MCPs, APIs, Webhooks, Agents, and Tooling Research Report* — recommended architecture (5-layer), best-of-best curated catalog, n8n/LangGraph/OpenRouter recommendations.
-3. *ai-ide-hub-plan.html* — design tokens, color system, Cabinet Grotesk + Satoshi typography, four-phase roadmap, asset taxonomy.
-4. *Complete Skills Installation List for AI IDE Hub* — 250+ curated seed assets across 16 categories with per-IDE compatibility, install paths, and source attribution.
+This spec synthesizes and revises the following sources:
 
-Plus the user's explicit V1 inclusion list: Composio, Firecrawl, Playwright, E2B, GitHub, Figma MCPs; obra/superpowers, frontend-design, test-driven-development, find-docs skills; Cursor, Windsurf, Cline, RooCode IDE targets; ai-ready, awesome-cursorrules, antigravity-workflows, codex-plugin-scanner integrations.
+1. *AI IDE Asset Hub: System Design and Strategy Report* — strategic foundation, 5-vulnerability security model.
+2. *AI IDE Skills, Plugins, MCPs, APIs, Webhooks, Agents, and Tooling Research Report* — recommended 5-layer architecture, curated catalog.
+3. *ai-ide-hub-plan.html* — design tokens, color system, typography, four-phase roadmap.
+4. *Complete Skills Installation List for AI IDE Hub* — 250+ seed assets with per-IDE compatibility and install paths.
+5. *Perplexity AI evaluation (2026-05-04)* — scope realism, schema bugs (secrets NULL, SQLite dialect framing), blob store gap, migration gap, SDK timing, install-path matrix sizing, update mechanism.
+6. *Gemini 3.1 evaluation (2026-05-04)* — "boil the ocean" scope diagnosis, MCP multiplexer complexity, SQLite blob storage risk, dylib ABI instability, symlink vs. copy ambiguity.
+7. *Author scope decisions (2026-05-04)* — V1 adapter set (Claude Code, Codex, Antigravity, VS Code Copilot); auto-improvement deferred to V2; Copy Skill + Import from Clipboard workflow; Skill Creator v2 watch-and-sync; WASM-only extensions; symlink-first with copy fallback; full conflict resolution; auto-update with rollback; lightweight MCP event logging.
+
+User's explicit V1 inclusion list: Composio, Firecrawl, Playwright, E2B, GitHub, Figma MCPs; obra/superpowers, frontend-design, test-driven-development, find-docs skills; Cursor, Windsurf, Cline, RooCode IDE targets (V1.1); ai-ready, awesome-cursorrules, antigravity-workflows, codex-plugin-scanner integrations.
