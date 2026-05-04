@@ -1204,12 +1204,14 @@ V1 is shippable when **all** of the following hold:
 
 ### 17.3 Explicit Non-Scope (Anti-Scope-Creep)
 
-- Cloud sync, team workspaces, hosted backend (V2).
-- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2).
-- Native dylib extensions (V2 with explicit user consent).
-- Compressive token optimizer (V2 after model runtime design spike).
-- Mobile clients (V3 if at all).
-- Integrated AI chat interface for testing skills.
+- Cloud sync, team workspaces, hosted backend (V2 — see §21.6, §21.7).
+- Auto-improvement loop — candidate generation, E2B sandboxing, diff approval (V2 — see §21.4).
+- Native dylib extensions (V2 with explicit user consent — see §21.5).
+- Compressive token optimizer (V2 after Local LLM Acceleration lands — see §21.2, §21.3).
+- Local LLM Acceleration — `LocalLlmProvider`, GGUF runtime, hardware detection, model downloads, semantic catalog search, LLM-assisted Doctor / conflict resolution / IDE adaptation (V2 — see §21.2).
+- Cloud telemetry opt-in upload (V2 — see §21.8).
+- Mobile clients (V3+ — see §21.10).
+- Integrated AI chat interface for testing skills (out of scope — see §21.10).
 - Replacing any IDE's own UI.
 - Becoming a model gateway / API router.
 
@@ -1220,9 +1222,11 @@ V1 is shippable when **all** of the following hold:
 | Phase | Focus | Target Duration | Gating Criterion |
 |---|---|---|---|
 | **V1** | 4 adapters + MCP runtime + catalog (50 assets) + Doctor + Skill Creator + manual edit + auto-update + conflict resolution + migration | 12–16 weeks | All 25 AC pass; clean install on 3 platforms |
-| **V1.1** | Remaining 6 adapters + full 250 asset catalog + extended test matrix | 6–8 weeks post-V1 | All V1.1 adapters pass CI; smoke + extended tiers pass |
-| **V2** | Auto-improvement loop + compressive optimizer + plugin SDK public release + dylib extensions + workspace/sync | Separate planning cycle | V1.1 stable for 30+ days; compressive optimizer design spike complete |
-| **V3** | Team governance, hosted options, mobile | TBD | V2 stable |
+| **V1.1** | Remaining 6 adapters + full 250 asset catalog + extended test matrix (see §21.9) | 6–8 weeks post-V1 | All V1.1 adapters pass CI; smoke + extended tiers pass |
+| **V2** | Local LLM Acceleration + compressive optimizer + auto-improvement loop + plugin SDK public release + dylib extensions + cloud sync + workspaces + telemetry upload (see §21 for full design detail per item) | Separate planning cycle | V1.1 stable for 30+ days; trigger conditions in §21.12 |
+| **V3+** | Mobile, integrated AI chat (see §21.10) | TBD | V2 stable |
+
+> **Long-term thinking is preserved in §21 V2+ Roadmap Detail.** Each deferred item there has rationale, design sketch, V1 marker locations, and acceptance criteria — so V2 planning starts with context, not a blank page.
 
 ---
 
@@ -1261,3 +1265,433 @@ This spec synthesizes and revises the following sources:
 7. *Author scope decisions (2026-05-04)* — V1 adapter set (Claude Code, Codex, Antigravity, VS Code Copilot); auto-improvement deferred to V2; Copy Skill + Import from Clipboard workflow; Skill Creator v2 watch-and-sync; WASM-only extensions; symlink-first with copy fallback; full conflict resolution; auto-update with rollback; lightweight MCP event logging.
 
 User's explicit V1 inclusion list: Composio, Firecrawl, Playwright, E2B, GitHub, Figma MCPs; obra/superpowers, frontend-design, test-driven-development, find-docs skills; Cursor, Windsurf, Cline, RooCode IDE targets (V1.1); ai-ready, awesome-cursorrules, antigravity-workflows, codex-plugin-scanner integrations.
+
+---
+
+## 21. V2+ Roadmap Detail
+
+> This section preserves design thinking for capabilities deliberately deferred from V1. It is not implementation guidance; it is *intent preservation*. Each entry documents why it was deferred, what the architecture should look like when it lands, where in the V1 codebase markers point to, and what the acceptance criteria look like.
+>
+> **The point:** when V2 planning begins, this section is the starting document. Nothing has to be re-derived from scratch. Six months of context is preserved.
+
+### 21.1 Marker Comment Convention
+
+When V1 code reaches an architectural seam where a V2 capability will land, the build plan inserts a marker:
+
+```rust
+// V2: <one-line summary>
+// See: docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md §21.<n>
+```
+
+For TypeScript/React frontend:
+
+```ts
+// V2: <one-line summary>
+// See: docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md §21.<n>
+```
+
+For configuration files (`Cargo.toml`, `tauri.conf.json`):
+
+```toml
+# V2: <one-line summary>
+# See: docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md §21.<n>
+```
+
+**Rules:**
+1. Markers are written by the build plan during the writing-plans phase, not added ad hoc later.
+2. Every marker references a specific subsection of §21.
+3. When V2 work begins on an item, the V2 implementation **removes** the marker and replaces it with the actual code.
+4. CI includes a `lints/v2-markers.rs` check that ensures every `// V2:` marker references a valid §21 anchor and that anchors with no markers anywhere in the codebase get flagged for review (orphan detection).
+5. The Build-Time Inventory table in §21.11 is regenerated by a tool (`hub-tools list-v2-markers`) that scans the repo for `// V2:` lines.
+
+---
+
+### 21.2 Local LLM Acceleration
+
+**Status:** Deferred from V1. Architecturally absent (no trait, no SDK extension hook, no UI). V1 ships pure deterministic logic everywhere this would integrate.
+
+**Rationale for deferral:**
+- Adds 3-4 weeks to V1 timeline (model storage, GGUF runtime via `llama-cpp-2`, hardware detection across CUDA/Metal/ROCm, model download UX, license terms management).
+- Distribution complexity: 2-10GB model downloads, GPU driver troubleshooting, per-platform acceleration backends.
+- Subsystems that *could* benefit (Doctor, conflict resolution, IDE adaptation) work cleanly without an LLM via deterministic templates and structural translation.
+- The only V1 feature that *strictly needs* a local LLM (compressive token optimizer) contributes diminishing returns over the structural strategy already in V1.
+
+**Design sketch (V2):**
+
+```rust
+// crates/runtime/src/llm/provider.rs
+
+pub trait LocalLlmProvider: Send + Sync {
+    fn id(&self) -> &str;
+    fn capabilities(&self) -> LlmCapabilities;
+    async fn generate(&self, prompt: &str, opts: GenOpts) -> Result<String, LlmError>;
+    async fn embed(&self, text: &str) -> Result<Vec<f32>, LlmError>;
+    async fn score_compression(&self, text: &str) -> Result<Vec<TokenScore>, LlmError>;
+    async fn tokenize(&self, text: &str) -> Result<Vec<u32>, LlmError>;
+    fn health(&self) -> ProviderHealth;
+}
+
+pub struct LlmCapabilities {
+    pub supports_generate: bool,
+    pub supports_embed: bool,
+    pub supports_compression_scoring: bool,
+    pub max_context: usize,
+    pub estimated_tps: u32,            // tokens per second
+    pub hardware: HardwareTier,        // CpuOnly | Metal | Cuda | Rocm | Remote
+}
+```
+
+**Reference providers (V2 ships at least one first-party):**
+
+| Provider | Backend | Format | Hardware |
+|---|---|---|---|
+| `llama-cpp` (first-party) | `llama-cpp-2` crate | GGUF | CPU / Metal / CUDA / ROCm |
+| `ollama` (first-party adapter) | HTTP to local Ollama daemon | Ollama format | Whatever Ollama supports |
+| `lm-studio` (community) | LM Studio's OpenAI-compatible local server | Various | Whatever LM Studio supports |
+| `remote-api` (fallback) | OpenAI-compatible REST | N/A | Network |
+
+**Recommended bundled models (V2):**
+
+| Purpose | Model | Quantization | Disk size | License |
+|---|---|---|---|---|
+| Embeddings (catalog search, RAG) | `nomic-embed-text-v1.5` | F16 GGUF | 140 MB | Apache 2.0 |
+| Compression scoring (LLMLingua-2) | `llmlingua-2-bert-multilingual` | INT8 ONNX | 110 MB | MIT |
+| General LLM (Doctor, adaptation) | `Phi-3.5-mini-instruct` | Q4_K_M GGUF | 2.4 GB | MIT |
+
+**Model storage (V2):**
+
+```
+%LOCALAPPDATA%/ai-ide-hub/models/
+├── nomic-embed-text-v1.5/
+│   ├── model.gguf
+│   └── manifest.toml         (license, hash, version, source URL)
+├── phi-3.5-mini-instruct/
+│   ├── model.gguf
+│   └── manifest.toml
+└── llmlingua-2/
+    ├── model.onnx
+    └── manifest.toml
+```
+
+Models live **outside** the SQLite database and outside the blob store. SQLite stores only references in a new `llm_models` table (V2 migration).
+
+**Hardware detection (V2):**
+
+```rust
+pub fn detect_hardware() -> HardwareReport {
+    HardwareReport {
+        cpu_arch: target_arch(),                    // x86_64 / aarch64
+        cpu_cores: num_cpus(),
+        ram_gb: total_memory_gb(),
+        gpus: detect_gpus(),                        // Vec<GpuInfo>
+        recommended_tier: recommend_tier(...),      // CpuOnly | Metal | Cuda | Rocm
+    }
+}
+```
+
+GPU detection: NVIDIA via `nvidia-smi` and `CUDA_VISIBLE_DEVICES`; AMD via `rocminfo`; Apple Silicon via `arch == aarch64 && os == macos`. Surface results in onboarding so users see what acceleration is available before committing to a model download.
+
+**Subsystem integration points (where V1 markers will sit):**
+
+| V1 location | V2 enhancement |
+|---|---|
+| `crates/governance/doctor.rs` — `Diagnosis::detail` template strings | LLM-generated dynamic remediation messages with context from recent `mcp_events` |
+| `crates/adapters/{any}.rs` — `adapt_asset()` structural translation | LLM-assisted format adaptation with capability-loss summarization |
+| `crates/registry/conflict.rs` — `detect_conflicts()` name/hash matching | LLM-assisted semantic similarity (detects functionally identical skills under different names) |
+| `crates/runtime/optimizer/structural.rs` | LLMLingua-2 compressive strategy unlocked when provider present |
+| `src/routes/catalog/SearchInput.tsx` — full-text search | Vector embedding search via `provider.embed()` + cosine similarity |
+| `crates/runtime/skill_creator.rs` (new in V2) — offline authoring | Local LLM as Skill Creator v2 alternative when Claude API unavailable |
+
+**Onboarding flow (V2):**
+
+1. After IDE detection: "Optional: Enable Local LLM Acceleration?"
+2. Show hardware detection report.
+3. If user opts in: present model selection (recommended defaults based on hardware tier).
+4. Model download with progress, resumable, hash-verified.
+5. First-run smoke test: `provider.generate("Hello") -> "Hi" or similar`.
+6. Surface in `Doctor` if anything fails.
+
+**Acceptance criteria (V2):**
+
+- A single `LocalLlmProvider` extension can be installed via the SDK and registered.
+- Catalog search transparently switches between full-text (no provider) and semantic (provider present).
+- Compressive token optimizer becomes available immediately when a provider with `supports_compression_scoring: true` is loaded.
+- Doctor remediation messages generate with provider; fall back to templates without.
+- Hardware detection runs without crashing on any of: x86_64 with no GPU, x86_64 with NVIDIA, x86_64 with AMD, aarch64 macOS, aarch64 Linux.
+- Model downloads are resumable, hash-verified, and respect cancellation.
+- Disabling the provider in Settings → Features cleanly unloads the model and frees memory.
+
+**V1 marker locations (added during writing-plans phase):**
+
+- `crates/governance/doctor.rs` — every `Diagnosis::new(...)` site that returns a remediation template.
+- `crates/adapters/claude_code.rs` and 3 sibling files — `adapt_asset()` body.
+- `crates/registry/conflict.rs` — `detect_skill_id_collision()` body.
+- `crates/runtime/optimizer/mod.rs` — registration of strategies (compressive variant).
+- `src/routes/catalog/SearchInput.tsx` — search input handler.
+
+---
+
+### 21.3 Compressive Token Optimizer
+
+**Status:** Stubbed in V1 (strategy registered but returns "requires LLM provider" error). Becomes functional when §21.2 lands.
+
+**Rationale for deferral:** Strict dependency on §21.2.
+
+**Design sketch (V2):**
+
+The compressive strategy uses the LLMLingua-2 algorithm:
+1. Tokenize input with the host model's tokenizer (via `provider.tokenize()`).
+2. Score each token's importance using a small encoder model (via `provider.score_compression()`).
+3. Greedy-keep tokens above a threshold determined by aggressiveness.
+4. Reassemble preserved tokens; verify output validity.
+
+**Integration:**
+
+```rust
+// crates/runtime/optimizer/compressive.rs
+
+pub struct CompressiveStrategy<'a> {
+    provider: &'a dyn LocalLlmProvider,
+    aggressiveness: f32,       // 0.0 - 1.0
+}
+
+impl OptimizationStrategy for CompressiveStrategy<'_> {
+    async fn optimize(&self, input: &str) -> Result<OptimizedOutput, OptimizerError> {
+        if !self.provider.capabilities().supports_compression_scoring {
+            return Err(OptimizerError::ProviderLacksCompression);
+        }
+        // ... LLMLingua-2 algorithm
+    }
+}
+```
+
+**V1 marker:** `crates/runtime/optimizer/mod.rs`
+
+**Acceptance criteria (V2):**
+
+- Compressive strategy reduces input tokens by 50-80% on representative MCP tool responses.
+- Eval delta against benchmark dataset shows < 10% accuracy regression at 60% aggressiveness; warns if regression exceeds threshold.
+- Per-asset `optimizer_max_level: compressive` cap enforced.
+
+---
+
+### 21.4 Auto-Improvement Loop
+
+**Status:** Deferred. Eval harness ships in V1 (benchmarking-only); candidate generation, sandboxing, and approval gating are V2.
+
+**Rationale for deferral:** "SaaS startup unto itself" (Gemini review). Building the full pipeline (candidate generation via Skill Creator v2, E2B microVM sandbox, regression evals, diff approval UX) within V1 conflicts with the V1 timeline. Has hard dependencies on §21.2 (LLM provider) for candidate generation quality scoring.
+
+**Design sketch (V2):**
+
+```
+Trigger (cron / on-demand / Doctor regression alert)
+        │
+        ▼
+Candidate Generation (Skill Creator v2 + LocalLlmProvider)
+        │
+        ▼
+Eval Run (each candidate × asset's dataset + regression dataset)
+        │
+        ▼
+Reject candidates that regress on ANY metric
+        │
+        ▼
+Sandbox Trial (E2B microVM, 60s timeout, no network)
+        │
+        ▼
+Diff View → Human Approval → Promote → New Version Row
+        │                  └→ Reject → Discard
+        ▼
+Audit Log
+```
+
+**Subsystems involved:**
+
+- New crate: `crates/runtime/improver/`
+- E2B integration via `e2b-rs` (when published) or HTTP client to E2B API
+- Diff view UI under Control Plane → Improver tab
+- New tables: `improvement_candidates`, `sandbox_runs`
+
+**Dependencies:** §21.2 (provider for candidate scoring), `e2b-rs` crate or stable E2B HTTP API.
+
+**V1 marker locations:**
+
+- `crates/runtime/evals/mod.rs` — eval result type already includes a `regression_signal` field nullable in V1.
+- `src/routes/control-plane/Improver.tsx` — placeholder route currently shows "V2 capability".
+
+**Acceptance criteria (V2):**
+
+- Auto-improvement runs end-to-end on at least one asset: trigger → candidate → eval → sandbox → human-approval → version bump.
+- All steps log to `audit_log` with before/after.
+- Promoted candidates can be rolled back via §14 update system.
+- Failed sandbox runs do not affect production assets.
+
+---
+
+### 21.5 Native Dylib Extensions
+
+**Status:** Deferred. V1 supports WASM extensions only.
+
+**Rationale for deferral:** Cross-platform ABI instability, segfault risk, sandbox break risk. WASM (via `wasmtime`) provides safety guarantees that dylibs do not.
+
+**Design sketch (V2):**
+
+- Dylib extensions go through a separate explicit OS-level approval dialog (not just an in-app modal). On macOS this is a Gatekeeper-style prompt; on Windows, a UAC-style elevation; on Linux, a polkit prompt or equivalent.
+- Dylib symbols are loaded via `libloading` against a strictly-typed C ABI defined in `ai-ide-hub-sdk-cabi`.
+- Dylibs run in the same process as the hub (no sandbox); compromise = full hub compromise. This is why the approval friction has to be high.
+
+**V1 marker:** `crates/sdk/src/lib.rs` — extension loader currently only supports `Wasm` variant.
+
+**Acceptance criteria (V2):**
+
+- Dylib loading requires OS-level elevation prompt, distinct from in-app dialogs.
+- Loader verifies signature (Apple-signed on macOS, Authenticode on Windows, sigstore on Linux) before loading.
+- Failed dylib loads do not crash the hub.
+- Dylib unloading is supported (returns memory cleanly).
+- Documentation in `docs/extensions/dylib-safety.mdx` covers risks comprehensively.
+
+---
+
+### 21.6 Cloud Sync Across Machines
+
+**Status:** Deferred. V1 is single-user / single-machine.
+
+**Rationale for deferral:** Adds backend infrastructure (storage, conflict resolution at sync time, end-to-end encryption design, account management). Out of personal-first scope.
+
+**Design sketch (V2):**
+
+- **Storage backend:** user-pluggable. First-party support for: GitHub Gist (encrypted), iCloud Drive, Dropbox, S3-compatible buckets. Sync is just file-level diff against a remote `manifest.toml` listing all assets and their content hashes.
+- **End-to-end encryption:** age-encrypted blobs; key derived from user passphrase or stored in OS keychain.
+- **Conflict resolution at sync time:** existing §6.3 conflict resolution applies; sync just exposes conflicts that originated on the other machine.
+- **Selective sync:** per-asset `sync: bool` flag in manifest. Secrets never sync (always machine-local).
+
+**V1 readiness:** `workspace_id` columns in schema (already in V1) provide the multi-tenant data path; sync is just one more `workspace_id`-scoped writer.
+
+**V1 marker locations:**
+
+- `crates/registry/migrations/V1__init.sql` — `workspace_id` columns are already V1, no marker needed.
+- `crates/governance/sync.rs` — file does not exist in V1; create as `// V2:` stub.
+
+**Acceptance criteria (V2):**
+
+- Two machines sharing a sync backend converge to identical asset state within 60 seconds of a change on either side.
+- Conflicts surface to the user; never silent overwrite.
+- Secrets never appear in synced data.
+- End-to-end encryption verified via test vectors.
+
+---
+
+### 21.7 Team Workspaces & Private Registries
+
+**Status:** Deferred. V1 is single-user.
+
+**Rationale for deferral:** Requires user accounts, role-based access, organization billing model, hosted backend. Out of personal-first scope; conflicts with OSS-friendly pricing.
+
+**Design sketch (V2):**
+
+- Workspaces are `workspace_id` scopes already plumbed through V1 schema.
+- Team workspace = a workspace that multiple `actor`s can write to; uses signed events with actor identity.
+- Private registries are marketplace sources scoped to a workspace; configured by a workspace admin.
+- Permissions: `read`, `install`, `publish`, `admin` per workspace.
+
+**V1 readiness:** `workspace_id` everywhere; `actor` column on `audit_log`. Both already in V1.
+
+**V1 marker locations:**
+
+- `crates/registry/marketplace.rs` — currently treats all sources as public; add `// V2:` marker on the source-resolution function.
+- `src/routes/settings/Workspaces.tsx` — file does not exist in V1; create as `// V2:` stub when V2 begins.
+
+**Acceptance criteria (V2):**
+
+- Workspace creation, role assignment, and revocation work end-to-end.
+- Private registry visible only to authorized members.
+- Audit log entries include actor identity for every workspace operation.
+
+---
+
+### 21.8 Cloud Telemetry Opt-in Upload
+
+**Status:** Deferred. V1 telemetry is local-only.
+
+**Rationale for deferral:** Hosted aggregation backend, anonymization pipeline, opt-in UX, privacy review.
+
+**Design sketch (V2):**
+
+- Daily batch upload of opted-in events: `install`, `uninstall`, `eval_run`, `optimization_applied`, `doctor_check_failed` (no payloads, no identifying info).
+- Aggregated data drives community-wide popularity scoring (replaces V1's manual popularity sourcing).
+- Opt-in is a single toggle in Settings; defaults OFF; explanation page describes exactly what is and isn't sent.
+
+**V1 marker:** `crates/governance/telemetry.rs` — `upload_batched_events()` is a stub in V1 returning `Ok(0)` always.
+
+**Acceptance criteria (V2):**
+
+- Toggle works; OFF means zero outbound network traffic for telemetry endpoints.
+- Aggregation backend produces public popularity dashboard.
+- Privacy notice explicitly enumerates fields uploaded.
+
+---
+
+### 21.9 V1.1 Items
+
+These are *not* V2; they are the V1.1 follow-on milestone (~6-8 weeks post-V1).
+
+#### 21.9.1 Six Additional IDE Adapters
+
+`Cursor`, `Windsurf`, `Cline`, `RooCode`, `ClaudeDesktop`, `MSCopilot`.
+
+**V1 marker:** `crates/adapters/src/lib.rs` — adapter registration list with WASM extensions documented.
+
+#### 21.9.2 Full 250-Asset Catalog
+
+V1 ships 50 priority assets; V1.1 ships the rest.
+
+**V1 marker:** `assets/seed/manifest.toml` — list of 50 V1 entries with V1.1 entries commented out.
+
+#### 21.9.3 Full Install-Path Test Matrix
+
+V1 runs smoke tier in CI; V1.1 enables extended tier on every PR and full tier nightly.
+
+**V1 marker:** `.github/workflows/test.yml` — extended tier currently runs nightly-only.
+
+---
+
+### 21.10 V3+ Items (Notes Only)
+
+Listed for completeness; no V1 markers needed.
+
+- **Mobile clients (iOS/Android):** Tauri 2 supports mobile targets, but the value proposition for mobile is unclear (developers don't manage AI assets on phones). Reconsider only if a clear use case emerges.
+- **Integrated AI chat for testing skills:** Skills-Manager's roadmap, not ours. Out of scope for our hub.
+
+---
+
+### 21.11 Build-Time Inventory (regenerated by tooling)
+
+This table is auto-generated by `hub-tools list-v2-markers` (a tool created during V1 build). It scans all V1 source files for `// V2:` lines and reports them with file:line:section.
+
+```
+[empty in spec; populated automatically once V1 code exists]
+
+Example expected entries:
+  src-tauri/crates/governance/doctor.rs:42  // V2: LLM-generated remediation. See §21.2
+  src-tauri/crates/adapters/codex.rs:87     // V2: Format adaptation via LLM. See §21.2
+  src-tauri/crates/registry/conflict.rs:128 // V2: Semantic skill matching. See §21.2
+  src-tauri/crates/runtime/optimizer/mod.rs:55 // V2: Compressive strategy. See §21.3
+```
+
+The CI lint `lints/v2-markers.rs` runs this tool and:
+1. Verifies every marker references a valid `§21.<n>` anchor.
+2. Flags `§21.<n>` anchors that have no markers anywhere (orphans for review).
+3. Outputs the table in `docs/superpowers/specs/v2-marker-inventory.md` (auto-generated, gitignored if regenerated frequently).
+
+---
+
+### 21.12 V2 Planning Trigger
+
+V2 planning begins when **any** of the following hold:
+
+1. V1 ships and remains stable in production for 30 consecutive days.
+2. V1.1 ships completing the 10-IDE adapter matrix.
+3. A community contributor lands a `LocalLlmProvider` extension via the SDK, demonstrating that §21.2 can be unblocked externally.
+4. User-driven priority shift makes a specific V2 item the most valuable next investment.
+
+When V2 planning begins, the first action is: re-read §21 in full, validate that each item's design sketch still matches current ecosystem reality, and decompose the highest-priority items into a V2 spec following the same brainstorming → spec → plan flow as V1.
