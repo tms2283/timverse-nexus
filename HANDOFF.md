@@ -182,7 +182,7 @@ User's final round before approval:
 ### Git history (most recent first)
 
 ```
-HEAD  (in-progress) docs: phase 6 cuts/additions/foundations + handoff log
+5ea2cb0  docs: phase 6 cuts/additions/foundations + handoff log
 b9206a6  docs: lift color/font lock-in; require light + dark mode
 f1f4217  docs: append §21 V2+ Roadmap Detail to spec
 34ed0f5  docs: revise spec to v1.1 after multi-evaluator triage
