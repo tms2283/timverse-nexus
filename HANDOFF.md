@@ -259,6 +259,7 @@ None blocking right now. The spec's §17.1 has open questions for V2 design work
 | File | Why important |
 |---|---|
 | `docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md` | The spec. Source of truth for V1 scope. |
+| `docs/superpowers/plans/model-allocation.md` | Per-task model/thinking-tier reference. Feed this into `superpowers:writing-plans`. |
 | `HANDOFF.md` (this file) | Continuity log. Update on every session boundary. |
 | `L:/Projects/Skills App/Docs/*.md` | Original reference docs. Don't modify; cite. |
 | `C:/Users/tmsch/Downloads/Skills.Manager_2.0.2_x64_en-US.msi` | The closed-source app being replaced. Available for binary inspection if needed. |
