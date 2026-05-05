@@ -188,24 +188,120 @@ async fn install_skill(asset_id: String, targets: Vec<String>) -> Result<Install
 
 Frontend calls `invoke('install_skill', { assetId, targets })`. Streaming progress uses Tauri events. This boundary is the security gate: every command validates inputs, checks permissions, and logs to the audit trail.
 
+### 4.4 HubError Convention
+
+All fallible operations in the hub return `Result<T, HubError>`. The `HubError` enum lives in `src-tauri/crates/shared/src/error.rs` and is the single error type exposed across the Tauri command boundary.
+
+**Design rules:**
+
+1. `HubError` is declared `#[non_exhaustive]` from day one so V1.1 / V2 can add variants without a breaking change for SDK consumers.
+2. All currently-anticipated error domains — including ones whose corresponding subsystems (MCP process supervisor, eval runner, compressive optimizer, cloud sync) don't ship in V1 — are declared as stubs in V1 so their addition in V2 is non-breaking.
+3. Every variant carries enough structured data for the frontend to render a user-actionable message without string-parsing the error.
+
+**Skeleton (V1):**
+
+```rust
+#[non_exhaustive]
+#[derive(Debug, thiserror::Error, serde::Serialize)]
+pub enum HubError {
+    // Registry / catalog
+    #[error("asset not found: {id}")]
+    AssetNotFound { id: String },
+    #[error("manifest validation failed: {detail}")]
+    ManifestInvalid { detail: String },
+    #[error("content hash mismatch for asset {id}")]
+    ContentHashMismatch { id: String },
+
+    // Install
+    #[error("install failed for {asset_id} on {target}: {reason}")]
+    InstallFailed { asset_id: String, target: String, reason: String },
+    #[error("conflict on install: {conflict_type} — {detail}")]
+    InstallConflict { conflict_type: String, detail: String },
+    #[error("symlink creation failed: {path}")]
+    SymlinkFailed { path: String },
+
+    // IDE adapter
+    #[error("IDE {ide} not detected")]
+    IdeNotDetected { ide: String },
+    #[error("IDE {ide} version {version} is not supported")]
+    IdeVersionUnsupported { ide: String, version: String },
+
+    // MCP config (V1)
+    #[error("MCP config write failed for {ide}: {detail}")]
+    McpConfigWriteFailed { ide: String, detail: String },
+    #[error("MCP binary not found: {binary}")]
+    McpBinaryNotFound { binary: String },
+
+    // MCP supervisor (V2 stub — see §21.2)
+    // V2: replace stub with real supervisor errors
+    // See: docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md §21.2
+    #[error("MCP supervisor error (V2)")]
+    McpSupervisorError,
+
+    // Secrets / keychain
+    #[error("keychain access denied for secret {name}")]
+    KeychainDenied { name: String },
+    #[error("secret not found: {name}")]
+    SecretNotFound { name: String },
+
+    // Token optimizer
+    #[error("optimizer strategy {strategy} failed: {detail}")]
+    OptimizerFailed { strategy: String, detail: String },
+
+    // Eval harness (V2 stub — see §21.5)
+    // V2: replace stub with real harness errors
+    // See: docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md §21.5
+    #[error("eval harness error (V2)")]
+    EvalHarnessError,
+
+    // Cloud sync (V2 stub — see §21.7)
+    // V2: replace stub with real sync errors
+    // See: docs/superpowers/specs/2026-05-04-ai-ide-hub-design.md §21.7
+    #[error("cloud sync error (V2)")]
+    CloudSyncError,
+
+    // Plugin / extension
+    #[error("extension {id} failed to load: {detail}")]
+    ExtensionLoadFailed { id: String, detail: String },
+    #[error("extension {id} is not signed")]
+    ExtensionUnsigned { id: String },
+
+    // URL import
+    #[error("URL import failed for {url}: {detail}")]
+    UrlImportFailed { url: String, detail: String },
+
+    // I/O and database
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+
+    // Catch-all for unexpected errors
+    #[error("internal error: {0}")]
+    Internal(String),
+}
+```
+
+The `serde::Serialize` derive ensures `HubError` can cross the Tauri IPC boundary as JSON. The frontend maps each variant's tag to a localised error message.
+
 ---
 
 ## 5. Canonical Asset Model
 
 ### 5.1 Asset Kinds
 
-| Kind | Description | V1 examples |
-|---|---|---|
-| `skill` | Reusable agent capability with `SKILL.md` | code-reviewer, frontend-design, test-driven-development |
-| `mcp-server` | Model Context Protocol server | firecrawl, playwright, github, e2b, composio, figma |
-| `prompt-pack` | Slash-commands, prompt templates | superpowers slash-commands, antigravity-workflows |
-| `ide-rule` | IDE-specific rule file | `.cursorrules` templates from awesome-cursorrules |
-| `agent` | Agent template (LangGraph, CrewAI, AutoGen) | reviewer-crew, research-graph |
-| `webhook-template` | Automation flows | n8n templates, Codex automations |
-| `script` | Helper scripts | post-install hooks, env doctors |
-| `policy-pack` | Security/governance bundles | trail-of-bits-security, codex-plugin-scanner config |
-| `agents-md` | Repo-wide instruction documents | AGENTS.md, CLAUDE.md, copilot-instructions templates |
-| `extension` | Hub plugin (WASM only in V1) | community adapters, custom marketplace sources |
+| Kind | Description | V1 examples | Notes |
+|---|---|---|---|
+| `skill` | Reusable agent capability with `SKILL.md` | code-reviewer, frontend-design, test-driven-development | |
+| `mcp-server` | Model Context Protocol server | firecrawl, playwright, github, e2b, composio, figma | |
+| `prompt-pack` | Slash-commands, prompt templates | superpowers slash-commands, antigravity-workflows | |
+| `ide-rule` | IDE-specific rule file | `.cursorrules` templates from awesome-cursorrules | |
+| `agent` | Agent template (LangGraph, CrewAI, AutoGen) | reviewer-crew, research-graph | |
+| `webhook-template` | Automation flows | n8n templates, Codex automations | **V1.1** — see §21.10.7 |
+| `script` | Helper scripts | post-install hooks, env doctors | |
+| `policy-pack` | Security/governance bundles | trail-of-bits-security, codex-plugin-scanner config | |
+| `agents-md` | Repo-wide instruction documents | AGENTS.md, CLAUDE.md, copilot-instructions templates | |
+| `extension` | Hub plugin (WASM only in V1) | community adapters, custom marketplace sources | |
 
 ### 5.2 Manifest Format
 
@@ -332,7 +428,29 @@ CREATE TABLE eval_runs (
   log_ref       TEXT                          -- path to log file in blob store, NOT a blob
 );
 
--- Lightweight MCP event log — metadata only, no payload blobs.
+-- MCP server config registry (V1 — tracks entries written to IDE configs by §6.6).
+-- Does NOT track running processes (that is §21.2 V2 scope).
+CREATE TABLE mcp_servers (
+  id            TEXT PRIMARY KEY,               -- stable server ID (e.g. "firecrawl")
+  name          TEXT NOT NULL,                  -- display name
+  binary_path   TEXT NOT NULL,                  -- resolved path to server binary
+  transport     TEXT NOT NULL DEFAULT 'stdio',  -- stdio | http (http is V2)
+  secret_refs   TEXT,                           -- JSON array of secret names in keychain
+  config_json   TEXT NOT NULL,                  -- server args/env template (no resolved secrets)
+  added_at      TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE mcp_server_targets (
+  server_id  TEXT REFERENCES mcp_servers(id) ON DELETE CASCADE,
+  target     TEXT NOT NULL,                     -- IDE target that has this server configured
+  config_path TEXT NOT NULL,                    -- path to IDE config file that was written
+  written_at  TEXT NOT NULL,
+  PRIMARY KEY (server_id, target)
+);
+
+-- Lightweight MCP event log — schema declared in V1; populated in V2 by MCP process supervisor.
+-- V1: table exists but stays empty (no MCP runtime in V1 — see §11 and §21.2).
 -- Full design rationale: see §11.
 CREATE TABLE mcp_events (
   id            INTEGER PRIMARY KEY,
@@ -691,6 +809,37 @@ V2 adds process-health auto-fixes (restart server, kill zombies, port re-bind) �
 
 **Composio integration:** a single **Connect with Composio** button in Settings handles the OAuth flow and stores the token in keychain under `composio.session`. MCP servers declaring `requires.secrets: [composio.session]` receive only that reference at spawn time. Per-asset secret scoping is enforced at the process boundary.
 
+### 6.8 Install from URL / GitHub
+
+Users can add any manifest-compliant asset by pasting a URL into the Catalog header search bar or via **File → Import from URL** (`Ctrl/Cmd+Shift+I`). No separate "Import" wizard screen; the URL field is inline.
+
+**Supported URL patterns:**
+
+| Pattern | Example | Resolved as |
+|---|---|---|
+| `https://github.com/<user>/<repo>` | `https://github.com/obra/superpowers` | Clones the repo; looks for `asset.yaml` at root |
+| `https://github.com/<user>/<repo>/tree/<ref>` | `https://github.com/obra/superpowers/tree/v5.0.7` | Clones at the given ref |
+| `https://gist.github.com/<user>/<id>` | `https://gist.github.com/obra/abc123` | Clones the gist; validates single-file skill format |
+| `https://<host>/<path>/asset.yaml` | any HTTPS host | Downloads and validates the manifest directly |
+| `git@github.com:<user>/<repo>.git` | `git@github.com:obra/superpowers.git` | SSH clone |
+
+**Pipeline (same code path as seed asset import):**
+
+1. **Fetch**: shallow clone (`--depth 1 --single-branch`) for Git URLs; plain HTTPS GET for direct manifest URLs.
+2. **Validate**: run `manifest-schema.json` validation. If invalid, surface structured errors (missing fields, wrong types) with the field path highlighted.
+3. **Security scan**: run `codex-plugin-scanner` on the cloned content. Flag but do not block on scan warnings (user sees yellow badge + details).
+4. **Register**: insert into `assets` table with `source = 'url-import'` and `trust_tier = 'experimental'` (upgradeable to `community` post-scan).
+5. **Offer install**: present the multi-target install dialog with the registered asset pre-selected. User selects targets; install proceeds via the normal §6.2 symlink-first path.
+
+**Error states:**
+
+- Git clone fails (network, auth): actionable error with the git error output surfaced.
+- No `asset.yaml` found at repo root: suggest the user check the repo README or provide a subdirectory path via `?path=<subdir>` query parameter.
+- Manifest validation fails: inline error with the specific validation failures listed.
+- Scanner returns high-severity findings: confirmation dialog before proceeding ("This asset has unresolved security findings. Install anyway?").
+
+**CLI equivalent:** `hub import --url https://github.com/obra/superpowers`
+
 ---
 
 ## 7. Skill Management
@@ -708,35 +857,39 @@ The Workbench provides a Monaco editor (full syntax highlighting and validation 
 - **Save → auto-register**: saving a modified asset in Workbench updates its registry row (new content hash, bumped patch version) and logs to `audit_log`.
 - **Revert**: one-click revert to the cataloged version (or any previous version stored in blob store).
 
-### 7.2 Copy Skill Workflow
+### 7.2 Copy Skill + Import from Clipboard (V1 Round-Trip Mechanism)
 
-The Copy Skill button is a first-class action on every Catalog card and Workbench toolbar. It copies the full skill content (formatted for the current selection of IDE target) to the clipboard as Markdown.
+This is the **primary V1 round-trip workflow** for AI-assisted skill improvement. There is no filesystem watcher in V1 (deferred to V1.1, §21.10.5) — Copy + Import is the complete loop.
 
-**Workflow:**
+The **Copy Skill** button is a first-class action on every Catalog card and Workbench toolbar. It copies the full skill content (formatted for the current selection of IDE target) to the clipboard as Markdown.
+
+**Full round-trip workflow:**
 1. User selects asset in Catalog; clicks **Copy Skill**.
 2. Hub presents a target selector: "Copy for: Claude Code | Codex | VS Code Copilot | Antigravity | Plain Markdown."
 3. Content is formatted/adapted for the selected target (see §7.4) and copied to clipboard.
-4. User pastes into their IDE conversation.
+4. User pastes into their IDE conversation (Claude Code, Codex, Cursor, etc.).
 5. User instructs their AI assistant: "Improve this skill based on [feedback]."
-6. User copies the improved skill back from the IDE and uses **Import from Clipboard** in Workbench to register the updated version.
+6. AI assistant returns an improved skill. User copies the result.
+7. User switches back to the hub; clicks **Import from Clipboard** in the Workbench toolbar.
+8. Hub parses the pasted content, extracts frontmatter, validates against the manifest schema, and presents a diff against the existing catalog version.
+9. User reviews the diff and confirms. Hub updates the registry (new content hash, bumped patch version, logged to `audit_log`) and offers one-click re-installation to all active targets.
 
-**Import from Clipboard** parses the pasted content, extracts frontmatter, validates against the manifest schema, and presents a diff against the existing version before saving. After import, the hub offers one-click re-installation to all active targets.
+This workflow is intentionally explicit at step 8 — requiring a human diff review before overwriting a registered skill is a deliberate safety gate. The V1.1 filesystem watcher automates steps 6–8 but preserves the same diff-and-confirm step.
+
+**Import from Clipboard** also accepts:
+- Freshly authored skills (no prior catalog version — treated as a new registration).
+- Skills authored in any supported format (the hub normalises to `asset.yaml` + `SKILL.md` internally).
+- Partial frontmatter — hub prompts for missing required fields before registering.
 
 ### 7.3 Skill Creator v2 Integration
 
-Skill Creator v2 is a Claude skill (authored for Claude Code). The hub's integration has two modes:
+Skill Creator v2 is a Claude skill (authored for Claude Code). The hub's V1 integration has two modes. **There is no filesystem watcher in V1** — users use the Copy Skill + Import from Clipboard workflow (§7.2) as the round-trip authoring mechanism. The filesystem watcher is deferred to V1.1 (§21.10.5).
 
-**Claude-native mode (primary):** User opens Claude Code, runs the Skill Creator v2 skill, authors or refines a skill through Claude's conversation interface. On completion, Claude writes the skill files to disk. The hub watches for file changes in the skills directories of all installed IDE targets and auto-detects the new/modified skill.
+**Companion mode (primary V1 path):** User opens Claude Code, runs the Skill Creator v2 skill, and authors or refines a skill through Claude's conversation interface. When satisfied, the user copies the resulting skill content and uses **Import from Clipboard** in Workbench (§7.2) to register the updated version in the hub. This gives full round-trip authoring without requiring a live filesystem connection between the IDE and the hub.
 
-**Watch-and-sync callback:** When Claude Code is detected as installed, the hub registers a filesystem watcher on `~/.claude/skills/` (and OS equivalents). On new/modified skill detection:
-1. Hub validates the file against `manifest-schema.json`.
-2. If valid: imports into registry, runs install-path smoke test, offers cross-IDE installation via a tray notification.
-3. If invalid: surfaces a validation error in Doctor with the specific frontmatter violation.
-4. All changes logged to `audit_log`.
+**Custom mode (for non-Claude target authoring):** When a user wants to create a new skill for Codex or VS Code Copilot specifically, Workbench launches a Monaco editor pre-populated with the correct format template for that target. Skill Creator v2 logic is not invoked; the user authors directly with frontmatter validation hints and the cross-IDE compatibility checker (§7.4) inline.
 
-This means improvements made to a skill inside Claude Code are automatically reflected in the hub and can be propagated cross-platform with one click.
-
-**Companion mode (for non-Claude target authoring):** When a user wants to create a new skill for Codex or VS Code Copilot specifically, Workbench launches a Monaco editor pre-populated with the correct format template for that target. The Skill Creator v2 logic is not invoked; the user authors directly with format validation hints.
+> **V1.1 — Watch-and-sync (§21.10.5):** When the filesystem watcher lands in V1.1, Claude Code becomes the primary authoring surface and the hub auto-detects new/modified skills written to `~/.claude/skills/` (and OS equivalents), validates them, and offers cross-IDE installation via a tray notification. All changes will be logged to `audit_log`. The V1 Copy/Import workflow remains available alongside the watcher.
 
 ### 7.4 Cross-IDE Compatibility Layer
 
@@ -783,15 +936,19 @@ Selections stored in `%APPDATA%/ai-ide-hub/config.toml`. Each subsystem checks i
 
 **V1: WASM only.** Extensions are WASM components loaded via `wasmtime`. Native dylib extensions are deferred to V2 and will require explicit user consent + enhanced documentation. WASM provides sandbox safety and cross-platform compatibility without ABI instability. Manifests must be signed with `ed25519`; unsigned extensions show a yellow warning requiring user approval.
 
-### 8.2 Plugin SDK (V1 — Internal First)
+### 8.2 Plugin SDK (V1 — Internal First; Public Release V1.1)
 
-The `ai-ide-hub-sdk` crate is developed internally and used to author the five sample extensions before any public release. Publishing to `crates.io` happens only after:
+The `ai-ide-hub-sdk` crate is **not published to `crates.io` in V1**. It is developed and used internally to author extensions that the hub team ships as part of the app. The public `crates.io` release is explicitly deferred to V1.1 (§21.10.6).
 
-1. The hub team has authored at least three production extensions through the SDK.
-2. The extension point interfaces have stabilized under real use.
-3. A concrete graduation criteria document is written into `docs/extensions/stability.md`.
+**Rationale:** publishing an SDK before the extension point interfaces have stabilized under real internal use creates community expectations that are costly to break. `0.x` semantics buy some latitude, but community authors will still build on whatever ships — premature publication creates upgrade pain.
 
-This prevents publishing an API that breaks community extensions before the design is validated. The SDK ships as `0.1.0` on crates.io when those criteria are met, with explicit "experimental" labeling. The five `extensions-samples/` repos serve as documentation and dogfood.
+**V1 graduation criteria (must be met before V1.1 publishes `0.1.0`):**
+
+1. The hub team has authored at least three production extensions through the SDK that run in the shipped V1 binary.
+2. The extension point interfaces have not needed breaking changes for at least two V1 patch releases.
+3. A concrete stability document is written into `docs/extensions/stability.md` documenting which interfaces are considered stable vs. experimental.
+
+The five `extensions-samples/` repos are written in V1 as internal dogfood and serve as documentation templates once the SDK goes public in V1.1.
 
 ### 8.3 Cargo Features
 
@@ -941,9 +1098,11 @@ Three access patterns:
 
 ## 10. Eval Harnesses
 
-The eval system in V1 is a **benchmarking tool only**. It measures asset performance; it does not generate candidates, modify assets, or run sandboxed trials. The auto-improvement loop (candidate generation, E2B execution, human diff approval) is V2.
+**V1 scope: schema and data model only.** The `eval_runs` table and `EvalHarness` trait are declared in V1 to ensure V2 can add harness execution without a breaking migration. V1 does **not** run any eval harnesses. All catalog sort-by-eval-score and token-optimizer impact display in V1 use `evals.composite_score` values baked into seed asset manifests at curation time — no runtime execution required.
 
-### 10.1 Trait
+Harness execution is deferred to V2 where it powers the auto-improvement loop (§21.5). The auto-improvement loop — candidate generation, E2B execution, human diff approval — requires the full eval pipeline and is out of scope for V1.
+
+### 10.1 Trait (declared in V1, executed in V2)
 
 ```rust
 pub trait EvalHarness: Send + Sync {
@@ -953,33 +1112,41 @@ pub trait EvalHarness: Send + Sync {
 }
 ```
 
-### 10.2 V1 Harnesses
+The trait is declared and the `eval_runs` table exists in V1 so the registry layer compiles cleanly and V2 can insert harness impls without schema migrations. No `EvalHarness` impl ships in V1.
 
-- `skill-prompt-eval`: runs a skill against `(input, expected_signal)` pairs; scores via LLM-as-judge. V1 dataset priority: 20 starter skills × 5–10 fixtures each.
+### 10.2 V2 Harnesses (design preview)
+
+When V2 ships harness execution, the planned harnesses are:
+
+- `skill-prompt-eval`: runs a skill against `(input, expected_signal)` pairs; scores via LLM-as-judge. Starter dataset: 20 skills × 5–10 fixtures each.
 - `mcp-tool-eval`: calls MCP tools with fixture inputs; asserts shape and latency.
 - `prompt-pack-eval`: coherence and format compliance.
 - `agents-md-eval`: convergence-time comparison (with vs. without AGENTS.md).
 
 Datasets live at `assets/<id>/evals/` for small fixtures or in the content-addressed blob store for large ones.
 
-### 10.3 Eval Results Usage
+### 10.3 V1 Eval Results Usage
 
-Eval results are used for: Catalog sort-by-eval-score, Doctor "asset score regressed" alerts, token optimizer impact display (before/after optimizer enable), and user-facing benchmarks in the asset detail pane. No autonomous modification of assets based on eval results in V1.
+V1 uses **static seed scores** from manifests (`evals.composite_score`) for: Catalog sort-by-eval-score and token optimizer impact display. Doctor does not emit "asset score regressed" alerts in V1 (no baseline to compare against). User-facing eval benchmarks in the asset detail pane show the seed score with a "last evaluated: `<date>`" label from the manifest.
 
 ---
 
 ## 11. MCP Event Logging
+
+**V1 scope: table declared, not populated.** The `mcp_events` table is created in V1's schema migration so V2 can add rows without a schema change. V1 never populates it — there is no MCP process supervisor in V1 (§21.2), so no MCP tool calls are visible to the hub at the runtime level. The table is not removed on startup; it simply remains empty until V2.
+
+The Acceptance Criteria for V1 do **not** include MCP event log population checks; those belong to V2 MCP supervisor ACs.
 
 ### 11.1 Why Not Full Payload Logging
 
 The original v1.0 spec logged every MCP tool call with a `log_blob BLOB` directly in SQLite to power the auto-improvement loop. This approach has two compounding problems:
 
 1. **Database bloat**: MCP tool responses frequently include large code blocks, base64-encoded images, or paginated data. Logging every payload can cause the SQLite database to reach gigabytes within days of active use, degrading catalog query performance for the entire UI.
-2. **The primary consumer (auto-improvement) is now V2**: without candidate generation and the improvement pipeline, full payload logging has no justified consumer in V1.
+2. **The primary consumer (auto-improvement) is V2**: without candidate generation and the improvement pipeline, full payload logging has no justified consumer.
 
-### 11.2 V1 Lightweight Solution
+### 11.2 V2 Lightweight Solution (design preview)
 
-The `mcp_events` table (§5.3) stores metadata only:
+When V2 ships the MCP process supervisor, the `mcp_events` table will store metadata only:
 
 | Column | Purpose |
 |---|---|
@@ -992,13 +1159,9 @@ The `mcp_events` table (§5.3) stores metadata only:
 | `error_code` | Structured error type if failed |
 | `expires_at` | 30-day TTL for automatic purge |
 
-This metadata is sufficient for all V1 consumers:
-- **Doctor alerts**: detect crash rates, latency regressions, error patterns.
-- **Token optimizer display**: before/after token savings without storing actual content.
-- **Popularity scoring**: which tools are used most frequently.
-- **Telemetry**: aggregate usage statistics (local only in V1).
+This metadata powers V2 Doctor alerts (crash rates, latency regressions), token optimizer impact display, popularity scoring, and aggregate telemetry (local only).
 
-### 11.3 Retention and Cleanup
+### 11.3 Retention and Cleanup (V2)
 
 A background Tokio task runs nightly:
 
@@ -1018,20 +1181,21 @@ When the auto-improvement loop is built in V2, full request/response payloads wi
 
 ### 12.1 Primary Screens
 
-**Catalog** (default landing): full-text search + filter chips (kind, IDE target, capability, trust tier, popularity range, optimizer compatibility, compatibility status). Card grid: name, author, stars, downloads, composite eval score, installed status, compatibility badge. Sort: relevance / stars / downloads / recently-updated / eval-score / least-context-cost. Right detail pane: rendered `SKILL.md` + `README.md` + screenshots + multi-target install button + Copy Skill button.
+**Catalog** (default landing): full-text search bar (doubles as URL-import input — see §6.8) + filter chips (kind, IDE target, capability, trust tier, popularity range, optimizer compatibility, compatibility status). Each **IDE target filter chip** shows a per-IDE health badge (healthy / warning / error) reflecting the current Doctor state for that adapter, so issues are visible during everyday browsing, not only on the Doctor tab. Card grid: name, author, stars, downloads, composite eval score, installed status, compatibility badge. Sort: relevance / stars / downloads / recently-updated / eval-score / least-context-cost. Right detail pane: rendered `SKILL.md` + `README.md` + screenshots + multi-target install button + Copy Skill button.
 
-**Workbench**: Monaco split-pane. Left tree: active asset file structure. Right: editor + frontmatter validator + eval runner + preview pane. New Skill launches Skill Creator v2 wizard. Import from Clipboard action. Build / Test / Publish action bar.
+**Workbench**: Monaco split-pane. Left tree: active asset file structure. Right: editor + frontmatter validator + eval score display (static seed score in V1) + preview pane. New Skill launches Skill Creator v2 in Companion mode (see §7.3). Import from Clipboard action. Build / Validate / Publish action bar.
 
-**Control Plane** (three tabs):
+**Control Plane** (four tabs):
 - *Doctor*: structured health tree, severity-colored, with auto-fix buttons inline and deep-links to docs.
-- *MCP*: running servers, restart controls, log tail (from `mcp_events`), unified-endpoint URL + port with copy button, per-server crash rate and latency graphs, namespace conflict warnings.
+- *Matrix*: the **"Installed Where" view** — assets on rows, IDE targets on columns, each cell color-coded: green (installed and passing smoke test), yellow (installed but drifted / broken), red (not installed). Filter row by asset kind or name. Click any cell to navigate to the asset detail or trigger install/repair. Mirrors the `installations` table state in real time.
+- *MCP*: per-IDE MCP config status, server binary resolution results, credential injection state, namespace conflict warnings. (No running-process controls in V1 — those are V2 §21.2.)
 - *Updates*: per-module update status, pending updates, update history, rollback buttons. (See §14.)
 
-**Settings**: features, IDEs, secrets, theme, optimizer aggressiveness, MCP port, update schedule, audit log export.
+**Settings**: features, IDEs, secrets, theme, optimizer aggressiveness, update schedule, audit log export. **Export / Backup as ZIP** button (see §14.5) lives at the bottom of this screen.
 
 **Onboarding** (first-run wizard): IDE detection → enable features → connect Composio (optional) → Skills-Manager migration (if detected) → install first skills. Target: <90 seconds for a fresh user with no prior tools installed.
 
-**Command Palette** (`Cmd/Ctrl+K`): fuzzy search over docs + catalog + commands.
+**Command Palette** (`Cmd/Ctrl+K`): fuzzy search over docs + catalog + commands. Includes "Import from URL…" command that focuses the Catalog search bar in URL-import mode.
 
 **Theming requirements (visual specifics deferred to `ui-ux-pro-max` design phase):**
 - **Light mode** and **dark mode** both fully supported, switchable from Settings; respect OS preference by default.
@@ -1069,15 +1233,17 @@ When the auto-improvement loop is built in V2, full request/response payloads wi
 | Prompt packs | Slash-command output before model | Strip boilerplate, dedupe, abbreviate |
 | Context bundles | Files fed into AGENTS.md/CLAUDE.md scope | Extract relevant ranges instead of full files |
 
-### 13.2 Strategies (V1)
+### 13.2 Strategies
 
-| Strategy | Approach | Typical savings | Default |
+| Strategy | Approach | Typical savings | V1 status |
 |---|---|---|---|
-| Lossless | Dedupe, whitespace normalization, comment stripping | 15–30% | ON |
-| Structural | Section pruning by relevance scoring; pagination; Progressive Disclosure | 30–60% | OFF (opt-in per asset) |
-| Compressive | LLMLingua-2-style via small local model | 50–80% | **V2 only** |
+| Lossless | Dedupe, whitespace normalization, comment stripping | 15–30% | **ON by default** |
+| Structural | Section pruning by relevance scoring; pagination; Progressive Disclosure | 30–60% | **V1.1** — see §21.10.4 |
+| Compressive | LLMLingua-2-style via small local model | 50–80% | **V2 only** — see §21.4 |
 
-The compressive strategy requires a local model runtime (model selection and runtime — candle vs. mistral.rs vs. remote API — requires a dedicated design spike before V2 implementation begins). Shipping the compressive strategy without resolving this dependency would introduce a third-party API latency on every MCP call, which conflicts with the hub's local-first design.
+The structural strategy's primary payoff is intercepting MCP tool responses; that chokepoint becomes available once the V2 process supervisor lands (§21.2). Shipping it in V1 without MCP-response access would deliver less than half its design value and couple V1 to V2 scheduling risk.
+
+The compressive strategy requires a local model runtime (model selection — candle vs. mistral.rs vs. remote API — requires a dedicated design spike before V2 implementation begins). Shipping it without resolving this dependency would introduce third-party API latency on every MCP call, which conflicts with the hub's local-first design.
 
 Each strategy is a Rust trait impl. Custom strategies plug in via the SDK (§8.1).
 
@@ -1085,7 +1251,7 @@ Each strategy is a Rust trait impl. Custom strategies plug in via the SDK (§8.1
 
 Settings → Token Optimizer:
 - ON/OFF toggle.
-- 0–100% slider. 0 = none. 30 = lossless only. 60 = + structural. (80+ = compressive, available in V2.)
+- 0–100% slider. 0 = none. 30–100 = lossless (only strategy in V1). (V1.1 unlocks structural at the higher range; V2 unlocks compressive.)
 - Visible "currently active strategies at this level" list.
 - Visible "last 7 days: N tokens saved (~$X at Opus pricing)" counter.
 - Visible "eval score impact: ±X.X%" measured against installed assets with datasets.
@@ -1143,7 +1309,32 @@ Every module update that modifies on-disk content:
 
 Rollback is available for 30 days post-update (after which the blob is GC'd unless pinned).
 
-### 14.5 Update Notification UI
+### 14.5 Export / Backup as ZIP
+
+Settings → **Export / Backup** button produces a single timestamped `.zip` file containing everything needed to restore or migrate the hub to another machine.
+
+**ZIP contents:**
+
+| Path in ZIP | What it contains |
+|---|---|
+| `database/hub.sqlite` | Full SQLite database (all tables) |
+| `assets/` | All installed asset files (symlink targets resolved to real files) |
+| `ide-configs/` | Per-IDE MCP config snapshots (read-only copies; no secrets in these files) |
+| `keychain-index.json` | List of keychain key names and their asset scopes, **without secret values** |
+| `manifest.json` | Export metadata: timestamp, hub version, platform, list of included items |
+
+**Security constraints:**
+- Secret values are **never** written to the ZIP, only the keychain reference names.
+- The export completes even if an IDE config snapshot fails — the failing IDE is noted in `manifest.json` with an error entry.
+- ZIP filename format: `hub-backup-YYYYMMDD-HHMMSS.zip` written to the user's Downloads folder by default, with a file-picker override.
+
+**Restore (V1 manual process):** The ZIP is documentation and a safety net. V1 does not ship a one-click restore wizard; users can manually re-import assets via **File → Import from URL** or drag-drop. A restore wizard is a V2 candidate.
+
+**CLI equivalent:** `hub export --output ~/backups/`
+
+This feature is the user-controlled safety net **before** V2 cloud sync lands. It also complements auto-update rollback — a ZIP taken before a major update can be restored manually if auto-rollback doesn't cover all changes.
+
+### 14.6 Update Notification UI
 
 Control Plane → Updates tab:
 - **Pending**: modules with available updates (count badge on tab).
@@ -1181,28 +1372,28 @@ V1 is shippable when **all** of the following hold:
 2. First-launch onboarding completes for a fresh user in under 90 seconds end-to-end.
 3. 50 priority seed assets are searchable, sortable, and installable on at least one V1 adapter; smoke-tier install-path tests pass for all (asset, adapter, platform) triples in CI.
 4. All 4 V1 IDE adapters detect and install in CI integration tests. (Antigravity adapter passes or ships as a stub with documented manual fallback.)
-5. MCP runtime spawns and supervises Composio, Firecrawl, Playwright, E2B, GitHub, and Figma simultaneously; unified `localhost:[PORT]/mcp` endpoint responds correctly to MCP protocol.
-6. MCP runtime survives: server crash + auto-restart, concurrent requests from two IDE clients, a deliberately deadlocked server (detected and restarted within 10 seconds), and a port conflict (fallback to next port).
-7. Doctor reports the correct health status for all MCP checks after each of the above failure scenarios.
-8. Composio OAuth flow completes end-to-end; token stored to keychain; subsequent runs reuse without re-auth.
-9. Skill Creator v2 watch-and-sync callback: a skill authored in Claude Code is auto-detected, validated, and offered for cross-IDE installation.
-10. Copy Skill workflow: clipboard output for each of the 4 V1 adapter formats is correctly formatted.
-11. Import from Clipboard: a pasted skill with valid frontmatter imports, diffs against catalog version, and re-installs correctly.
-12. Cross-IDE compatibility: a `SKILL.md` skill installs to VS Code Copilot and Codex with correct format adaptation and capability-mismatch warnings.
-13. Conflict resolution: all three conflict types (MCP name, skill ID, install path) surface the correct dialog and execute each resolution option correctly.
-14. Symlink-first: installs create symlinks by default; automatic fallback to copy is exercised and verified in CI.
-15. Doctor produces structured diagnoses for 30+ built-in checks; auto-fix executes correctly for each fix it offers.
-16. In-app documentation renders all `docs/` MDX; `Cmd/Ctrl+K` palette finds documents, assets, and commands.
-17. Plugin SDK: five WASM sample extensions build, install, and run.
-18. Token optimizer: lossless and structural strategies measurably reduce tokens; aggressiveness slider impacts evals as advertised.
-19. CLI supports `install`, `uninstall`, `list`, `doctor`, `mcp`, `evals`, `extensions` subcommands with `--json` output.
-20. Audit log records all required event types; JSON export works.
-21. App auto-update: update check, download, apply, and rollback all function end-to-end in a test environment.
-22. Module updates: at least one asset module and the security scanner update on schedule; rollback restores previous version.
-23. Skills-Manager migration wizard: detects a test Skills-Manager installation and imports skills correctly.
-24. MCP event log: `mcp_events` table populates correctly on tool calls; 30-day cleanup job runs and removes expired rows.
-25. Telemetry stays local-only; no outbound upload in V1 binaries.
-26. Light mode and dark mode both fully implemented; toggle in Settings; respect OS preference by default; all UI surfaces pass WCAG AA contrast in both modes.
+5. Composio OAuth flow completes end-to-end; token stored to keychain; subsequent runs reuse without re-auth.
+6. Copy Skill workflow: clipboard output for each of the 4 V1 adapter formats is correctly formatted.
+7. Import from Clipboard: a pasted skill with valid frontmatter imports, diffs against catalog version, and re-installs correctly.
+8. Cross-IDE compatibility: a `SKILL.md` skill installs to VS Code Copilot and Codex with correct format adaptation and capability-mismatch warnings.
+9. Conflict resolution: all three conflict types (MCP name, skill ID, install path) surface the correct dialog and execute each resolution option correctly.
+10. Symlink-first: installs create symlinks by default; automatic fallback to copy is exercised and verified in CI.
+11. Doctor produces structured diagnoses for 30+ built-in checks; auto-fix executes correctly for each fix it offers.
+12. In-app documentation renders all `docs/` MDX; `Cmd/Ctrl+K` palette finds documents, assets, and commands.
+13. Token optimizer: lossless strategy measurably reduces tokens on installed skills and prompt packs; aggressiveness slider shows "currently active strategies" correctly.
+14. CLI supports `install`, `uninstall`, `list`, `doctor`, `mcp`, `evals`, `extensions`, `import`, `export` subcommands with `--json` output.
+15. Audit log records all required event types; JSON export works.
+16. App auto-update: update check, download, apply, and rollback all function end-to-end in a test environment.
+17. Module updates: at least one asset module and the security scanner update on schedule; rollback restores previous version.
+18. Skills-Manager migration wizard: detects a test Skills-Manager installation and imports skills correctly.
+19. Telemetry stays local-only; no outbound upload in V1 binaries.
+20. Light mode and dark mode both fully implemented; toggle in Settings; respect OS preference by default; all UI surfaces pass WCAG AA contrast in both modes.
+21. **Install from URL/GitHub**: pasting a valid GitHub repo URL or HTTPS manifest URL clones, validates, registers, and optionally installs the asset end-to-end without error.
+22. **"Installed Where" matrix view**: the matrix sub-screen in Control Plane shows the correct installed / broken / not-installed status for each (asset × IDE) cell, matching the `installations` table state.
+23. **Export/Backup as ZIP**: the ZIP produced by Settings → Export contains all installed asset files, IDE config snapshots, the SQLite database, and the keychain reference index (no secret values); the ZIP is a valid archive that can be inspected without errors.
+24. **Per-IDE Doctor health badges**: Catalog filter chips for IDE targets display the correct health badge (healthy / warning / error) matching the current Doctor state for that adapter.
+25. **MCP config management**: `mcp_servers` table is populated correctly when MCP configs are written to IDE targets; Doctor MCP-config checks (JSON/TOML validity, missing required fields, binary path resolution) pass on a correctly configured system and fail with actionable messages on a deliberately broken one.
+26. **`HubError` enum**: the exhaustive `HubError` enum (§4.4) compiles with `#[non_exhaustive]`; all anticipated V2 variant stubs are present; a match statement with a wildcard arm compiles without `unreachable_patterns` warnings.
 
 ---
 
@@ -1222,14 +1413,13 @@ V1 is shippable when **all** of the following hold:
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| MCP runtime more complex than estimated | Medium | High | §6.6 pre-build design reduces unknown unknowns; start integration testing in week 2 |
 | Antigravity adapter blocked by missing docs | Medium | Low (V1 ships stub) | Stub ships; full impl in V1.1 if unblocked |
 | Plugin SDK design proves wrong | Medium | Medium | WASM-only reduces surface; internal-first strategy; `0.x` buys breakage latitude |
-| Eval harnesses noisier than expected | High | Low (no auto-modification in V1) | Benchmarking only; no autonomous action on noisy evals |
 | Tauri 2 breaking changes during build | Low | Medium | Pin to specific Tauri 2 minor version; track upstream changelogs |
 | Single-developer velocity | High | High | V1.1 exists as a pressure valve; 4 adapters instead of 10; auto-improvement deferred |
 | Symlink permission issues on Windows | High | Low | Copy fallback is the mitigation; Doctor check identifies and auto-fixes |
 | Skills-Manager format unreadable | Medium | Low | Fallback to directory scan; migration is a convenience, not a blocker |
+| V1.1 features creeping back into V1 | Medium | High | §17.3 anti-scope-creep list is the hard line; each V1.1 feature has a §21.10 anchor — if the conversation starts with "what if we just add…", point here |
 
 ### 17.3 Explicit Non-Scope (Anti-Scope-Creep)
 
@@ -1256,10 +1446,10 @@ V1 is shippable when **all** of the following hold:
 
 | Phase | Focus | Target Duration | Gating Criterion |
 |---|---|---|---|
-| **V1** | 4 adapters + MCP runtime + catalog (50 assets) + Doctor + Skill Creator + manual edit + auto-update + conflict resolution + migration | 12–16 weeks | All 25 AC pass; clean install on 3 platforms |
-| **V1.1** | Remaining 6 adapters + full 250 asset catalog + extended test matrix (see §21.9) | 6–8 weeks post-V1 | All V1.1 adapters pass CI; smoke + extended tiers pass |
-| **V2** | Local LLM Acceleration + compressive optimizer + auto-improvement loop + plugin SDK public release + dylib extensions + cloud sync + workspaces + telemetry upload (see §21 for full design detail per item) | Separate planning cycle | V1.1 stable for 30+ days; trigger conditions in §21.12 |
-| **V3+** | Mobile, integrated AI chat (see §21.10) | TBD | V2 stable |
+| **V1** | 4 adapters + MCP config management + catalog (50 assets) + Install-from-URL + matrix view + ZIP export + Doctor (with per-IDE health badges) + Skill Creator (Companion + Custom modes) + Copy/Import round-trip + lossless token optimizer + eval schema + auto-update + conflict resolution + migration + HubError enum | 10–13 weeks | All 26 V1 ACs pass; clean install on 3 platforms |
+| **V1.1** | Remaining 6 adapters + full 250 asset catalog + structural token optimizer + filesystem watcher + public Plugin SDK + webhook-template kind + extended test matrix (see §21.10) | 6–8 weeks post-V1 | All V1.1 adapters pass CI; smoke + extended tiers pass |
+| **V2** | MCP process supervisor + unified endpoint + Local LLM Acceleration + compressive optimizer + auto-improvement loop + eval harness execution + plugin SDK public release + dylib extensions + cloud sync + workspaces + telemetry upload (see §21 for full design detail per item) | Separate planning cycle | V1.1 stable for 30+ days; trigger conditions in §21.13 |
+| **V3+** | Mobile, integrated AI chat (see §21.11) | TBD | V2 stable |
 
 > **Long-term thinking is preserved in §21 V2+ Roadmap Detail.** Each deferred item there has rationale, design sketch, V1 marker locations, and acceptance criteria — so V2 planning starts with context, not a blank page.
 
@@ -1268,20 +1458,26 @@ V1 is shippable when **all** of the following hold:
 ## 19. Glossary
 
 - **Adapter** — Rust impl of `IdeAdapter` for a specific IDE (Claude Code, Codex, etc.).
-- **Asset** — anything cataloged: skill, MCP server, agent, prompt pack, IDE rule, webhook template, script, policy pack, AGENTS.md, extension.
+- **Asset** — anything cataloged: skill, MCP server, agent, prompt pack, IDE rule, script, policy pack, AGENTS.md, extension. (`webhook-template` is V1.1.)
 - **Blob store** — content-addressed on-disk file store for large objects (eval logs, rollback snapshots). Files addressed by SHA-256; never stored in SQLite.
 - **Composio** — managed OAuth platform for 250+ enterprise services. Used as single consent layer.
 - **Doctor** — diagnostic engine and its CLI/UI surfaces.
-- **E2B** — secure cloud microVM service for sandboxed code execution. (V2 only in revised scope.)
-- **Eval harness** — reusable benchmarking engine; pluggable per asset kind. V1: benchmarks only.
+- **E2B** — secure cloud microVM service for sandboxed code execution. (V2 only.)
+- **Eval harness** — reusable benchmarking engine; pluggable per asset kind. V1: schema declared, no execution; V2: full harness runs power the auto-improvement loop.
+- **Export/Backup as ZIP** — one-button Settings export of all installed assets, IDE config snapshots, the SQLite database, and the keychain reference index (no secret values) as a timestamped ZIP. See §14.5.
 - **Hub** — this app.
+- **`HubError`** — exhaustive Rust enum (`#[non_exhaustive]`) in `shared` crate declaring all known error variants including V2 stubs. See §4.4.
 - **IDE target** — one of the AI dev tools the hub installs assets into. V1: Claude Code, Codex, Antigravity, VS Code Copilot.
+- **Install from URL/GitHub** — flow for adding any manifest-compliant asset by pasting a Git repo or HTTPS manifest URL. See §6.8.
+- **"Installed Where" matrix view** — Control Plane sub-screen showing assets × IDEs, each cell colored by installation status. See §12.1.
 - **MCP** — Model Context Protocol; standard for connecting LLMs to tools.
-- **McpHost** — Tokio-based supervisor managing MCP child processes and the unified endpoint.
+- **`mcp_events`** — SQLite table declared in V1 (empty), populated in V2 when the MCP process supervisor lands. See §11.
+- **`mcp_servers`** — SQLite table tracking per-IDE MCP server config entries written by the hub in V1. See §5.3 and §6.6.
+- **McpHost** (V2) — Tokio-based supervisor managing MCP child processes and the unified endpoint. See §21.2.
 - **Progressive Disclosure** — Anthropic's three-stage skill loading pattern (metadata → instructions → resources).
 - **SKILL.md** — de facto manifest format for portable skills across Claude Code, VS Code/Copilot, Codex, and Gemini-compatible tools.
 - **Symlink-first** — install strategy that creates OS symlinks into the hub's central asset store; falls back to file copy on error or platform limitation.
-- **Token optimizer** — runtime subsystem reducing tokens at four chokepoints. V1: lossless + structural only.
+- **Token optimizer** — runtime subsystem reducing tokens at four chokepoints. V1: lossless strategy only. Structural lands in V1.1 (§21.10.4); compressive in V2 (§21.4).
 - **Trust tier** — `verified` / `community` / `experimental` labels surfaced in Catalog UI.
 - **Workspace** (V2) — shared registry scope; not present in V1, but every table column ready.
 
@@ -1809,25 +2005,25 @@ Audit Log
 
 These are *not* V2; they are the V1.1 follow-on milestone (~6-8 weeks post-V1).
 
-#### 21.9.1 Six Additional IDE Adapters
+#### 21.10.1 Six Additional IDE Adapters
 
 `Cursor`, `Windsurf`, `Cline`, `RooCode`, `ClaudeDesktop`, `MSCopilot`.
 
 **V1 marker:** `crates/adapters/src/lib.rs` — adapter registration list with WASM extensions documented.
 
-#### 21.9.2 Full 250-Asset Catalog
+#### 21.10.2 Full 250-Asset Catalog
 
 V1 ships 50 priority assets; V1.1 ships the rest.
 
 **V1 marker:** `assets/seed/manifest.toml` — list of 50 V1 entries with V1.1 entries commented out.
 
-#### 21.9.3 Full Install-Path Test Matrix
+#### 21.10.3 Full Install-Path Test Matrix
 
 V1 runs smoke tier in CI; V1.1 enables extended tier on every PR and full tier nightly.
 
 **V1 marker:** `.github/workflows/test.yml` — extended tier currently runs nightly-only.
 
-#### 21.9.4 Structural Token Optimizer
+#### 21.10.4 Structural Token Optimizer
 
 Section pruning by relevance scoring, pagination, Progressive Disclosure for skills. Targets the skill-load and prompt-pack chokepoints in V1.1; the MCP-response chokepoint becomes available when V2 supervisor (§21.2) lands.
 
@@ -1838,7 +2034,7 @@ Section pruning by relevance scoring, pagination, Progressive Disclosure for ski
 - Per-asset `optimizer_max_level: structural` cap enforced.
 - Eval delta against benchmarks shows < 5% accuracy regression at default aggressiveness.
 
-#### 21.9.5 Filesystem Watcher for Skill Creator v2
+#### 21.10.5 Filesystem Watcher for Skill Creator v2
 
 Cross-platform debounced filesystem watcher on Claude Code's skills directory (and OS equivalents) that auto-detects skills authored via Skill Creator v2 in Claude Code, validates them, and offers cross-IDE installation. Replaces the V1 manual Copy/Import round trip.
 
@@ -1852,7 +2048,7 @@ Cross-platform debounced filesystem watcher on Claude Code's skills directory (a
 - Symlink traversal does not infinite-loop.
 - All changes log to `audit_log` with source `watcher`.
 
-#### 21.9.6 Public Plugin SDK Sample Repos
+#### 21.10.6 Public Plugin SDK Sample Repos
 
 V1 develops the SDK internally and uses it to author the hub's own first three production extensions before any public exposure. V1.1 publishes:
 
@@ -1865,7 +2061,7 @@ V1 develops the SDK internally and uses it to author the hub's own first three p
 
 **V1 marker:** `src-tauri/crates/sdk/Cargo.toml` — `publish = false` with `# V1.1: change to true after 3 internal extensions ship`.
 
-#### 21.9.7 `webhook-template` Asset Kind
+#### 21.10.7 `webhook-template` Asset Kind
 
 n8n templates, Codex automations, custom webhook recipes. Adds Workbench editor templates and per-target adaptation logic. V1's nine asset kinds (skill / mcp-server / prompt-pack / ide-rule / agent / script / policy-pack / agents-md / extension) cover daily-use cases; webhooks are legitimate but lower-urgency.
 

@@ -182,6 +182,8 @@ User's final round before approval:
 ### Git history (most recent first)
 
 ```
+TBD      docs: phase 6 spec polish — 17 consistency edits (all sections now V1-accurate)
+a937afb  docs: update HANDOFF.md commit log with phase 6 commit hash
 5ea2cb0  docs: phase 6 cuts/additions/foundations + handoff log
 b9206a6  docs: lift color/font lock-in; require light + dark mode
 f1f4217  docs: append §21 V2+ Roadmap Detail to spec
@@ -211,33 +213,28 @@ These are **the next things to do** when the project resumes.
 - §21.10 V1.1 Items expanded with new subsections .4 (structural optimizer), .5 (filesystem watcher), .6 (public SDK samples), .7 (webhook-template kind) ✓
 - §17.3 Anti-Scope-Creep cross-references updated ✓
 
-**Phase 6 spec edits — what's REMAINING (next session):**
-1. §21.10 sub-subsection numbering — currently still labeled §21.9.X (nested inside the renumbered §21.10 parent). Cosmetic issue; rename §21.9.1 through §21.9.7 to §21.10.1 through §21.10.7. Also: my newly-added subsections (.4, .5, .6, .7) are correctly sequenced but use the old `### 21.9.X` heading prefix.
-2. §13 Token Optimizer body — currently lists "lossless and structural" strategies; update to lossless-only V1 with structural cross-referenced to §21.10.4. Update strategies table and aggressiveness slider description.
-3. §10 Eval Harnesses body — currently describes harness execution. Update to "schema-only V1; static seed-manifest scores power V1 catalog sort and optimizer impact display; harness execution deferred to V2 §21.5 auto-improvement loop."
-4. §7.3 Skill Creator — currently describes the watch-and-sync filesystem watcher for V1. Replace with "Companion mode + Custom mode in Workbench V1; filesystem watcher V1.1 §21.10.5."
-5. §11 MCP Event Logging — entire section is V2 (no MCP runtime in V1). Either move to §21.2 or note "schema declared in V1, populated in V2."
-6. §16 Acceptance Criteria — refresh:
-   - Remove ACs about MCP process supervision (#5, #6, #7 currently — they're V2 now per §21.2)
-   - Remove AC #9 (Skill Creator watch-and-sync — that's V1.1 now)
-   - Remove AC #17 (five WASM sample extensions — V1.1)
-   - Update AC #18 to lossless-only optimizer
-   - Add new ACs: Install-from-URL flow works end-to-end; Matrix view shows correct cross-IDE status; ZIP export produces valid archive; per-IDE Doctor badges surface on Catalog filter chips; `mcp_servers` table populated correctly on MCP-config writes; `HubError` exhaustive enum compiles with `#[non_exhaustive]`
-7. §17.2 Risks — drop or downgrade "MCP runtime more complex than estimated" (now V2). Add: "V1.1 features creep back into V1" with mitigation.
-8. §18 Phased Roadmap — V1 timeline likely drops from 12-16 weeks to 10-13 weeks given all the cuts. Update.
-9. §19 Glossary — remove or move to V2: McpHost, mcp_events. Add: matrix view, ZIP export.
-10. §4 — add new §4.4 "HubError Convention" subsection covering exhaustive variants + `#[non_exhaustive]` from day one.
-11. §5.1 — add note that `webhook-template` is V1.1.
-12. §5.3 — add `mcp_servers` table for V1 config tracking. Drop or note `mcp_events` as V2-only.
-13. §6.8 — NEW subsection: Install from URL / GitHub flow.
-14. §7.2 — strengthen Copy/Import workflow language to make clear it's the V1 round-trip mechanism (replacing the watcher).
-15. §8.2 — Plugin SDK internal-first stronger; explicitly defer crates.io publish to V1.1.
-16. §12.1 — add: Matrix view sub-screen description; per-IDE health badges on Catalog filter chips; Install-from-URL UI surface.
-17. §14.5 — NEW subsection: Export/Backup as ZIP.
+**Phase 6 spec edits — ALL DONE** (completed 2026-05-04, see commit in §5 git history):
 
-**These can be done as a single follow-up commit. None affect overall scope; they tighten consistency.**
+All 17 remaining spec edits from Phase 6 are complete:
+1. §21.10 sub-subsection numbering fixed (§21.9.X → §21.10.X) ✓
+2. §13 Token Optimizer — lossless-only V1, strategies table + slider updated ✓
+3. §10 Eval Harnesses — schema-only V1, no harness execution ✓
+4. §7.3 Skill Creator — filesystem watcher removed; V1 = Companion + Custom modes ✓
+5. §11 MCP Event Logging — table declared V1, populated V2 ✓
+6. §16 Acceptance Criteria — V2 ACs removed; renumbered 1–26; 6 new ACs added ✓
+7. §17.2 Risks — MCP runtime risk dropped; V1.1 creep risk added ✓
+8. §18 Phased Roadmap — V1 duration 10–13 weeks; descriptions updated ✓
+9. §19 Glossary — token optimizer fixed; matrix view + ZIP export + mcp_servers + mcp_events added ✓
+10. §4.4 HubError Convention — new subsection with full `#[non_exhaustive]` enum skeleton ✓
+11. §5.1 — webhook-template V1.1 note added to table ✓
+12. §5.3 — `mcp_servers` + `mcp_server_targets` tables added; `mcp_events` note updated ✓
+13. §6.8 — Install from URL/GitHub: new full subsection ✓
+14. §7.2 — Copy/Import strengthened as V1 round-trip mechanism ✓
+15. §8.2 — crates.io publish explicitly deferred to V1.1 ✓
+16. §12.1 — Matrix view sub-screen; per-IDE health badges; Install-from-URL inline ✓
+17. §14.5/§14.6 — Export/Backup as ZIP added as §14.5; Update Notification UI renumbered §14.6 ✓
 
-After polish edits:
+Next:
 2. **Self-review final spec** — placeholder/contradiction/ambiguity/scope checks.
 3. **Commit final spec.**
 4. **User flips status to "Approved"** when satisfied.
