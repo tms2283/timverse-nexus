@@ -182,7 +182,7 @@ User's final round before approval:
 ### Git history (most recent first)
 
 ```
-TBD      docs: phase 6 spec polish — 17 consistency edits (all sections now V1-accurate)
+51fe3ce  docs: phase 6 spec polish — 17 consistency edits (all sections V1-accurate)
 a937afb  docs: update HANDOFF.md commit log with phase 6 commit hash
 5ea2cb0  docs: phase 6 cuts/additions/foundations + handoff log
 b9206a6  docs: lift color/font lock-in; require light + dark mode
