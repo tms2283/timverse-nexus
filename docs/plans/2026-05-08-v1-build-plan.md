@@ -35,7 +35,7 @@ Tasks:
 **Goal:** App reads/writes `config.json` and shows detected IDEs in Settings.
 
 ### Backend (`src-tauri/src/config.rs`)
-1. Define `Config` struct: `library_path`, `ide_overrides` (HashMap), `marketplace_sources` (Vec)
+1. Define `Config` struct: `library_path`, `ide_overrides` (HashMap), `marketplace_sources` (Vec), `migration_skipped` (bool)
 2. Implement `read_config()` — read from `{app_config_dir}/config.json`, create with defaults if missing
 3. Implement `write_config(config: Config)` — serialize and write
 4. Register both as Tauri commands
@@ -53,6 +53,7 @@ Tasks:
 12. Library path: show current value, folder picker button calls `dialog::open` (Tauri dialog plugin), writes updated config
 13. Add IDE manually: name + path text inputs + "Add" button → writes to `config.ide_overrides`
 14. Marketplace sources list: add/remove URL entries → writes config
+15. "Export Library as ZIP" button — wired up in Phase 5
 
 **Verify:** Settings screen shows your real IDEs. Change library path, reopen app, path is remembered.
 
@@ -72,7 +73,7 @@ Tasks:
 ### Frontend (`src/screens/Library.tsx`)
 6. On mount: call `scan_library` with path from config
 7. Show skills as a card grid (name, tag pills, asset count, last modified)
-8. Search input filters by name client-side
+8. Search/URL input bar — if the value starts with `https://`, treat it as a URL import (wired in Phase 4); otherwise filter by name client-side
 9. Tag filter chips filter by tag client-side
 10. "New Skill" button: prompt for name → `invoke('write_skill', { path: library/name/SKILL.md, content: blank template })` → refresh list
 11. Click card → navigate to `/skill/:encodedPath`
@@ -88,69 +89,97 @@ Tasks:
 
 ---
 
-## Phase 3 — Install Matrix (1–2 days)
+## Phase 3 — Install Matrix + Conflict Handling (1–2 days)
 
-**Goal:** Matrix screen shows install status and can sync skills to IDEs.
+**Goal:** Matrix screen shows install status, can sync skills to IDEs, and handles collisions gracefully.
 
 ### Backend (`src-tauri/src/install.rs`)
 1. Define `InstallStatus` enum: `Current`, `Outdated`, `Missing`
-2. Implement `get_install_status(library_path, ide_targets)` — for each (skill, ide) pair:
+2. Define `ConflictInfo` struct: `skill_name`, `ide_id`, `existing_owner` (folder name of the skill already at that path)
+3. Implement `get_install_status(library_path, ide_targets)` — for each (skill, ide) pair:
    - Build the expected install path: `{ide.install_path}/{skill_name}/SKILL.md`
    - If file doesn't exist → `Missing`
    - If `installed.modified_at < library.modified_at` → `Outdated`
    - Else → `Current`
    - Return `Vec<{ skill_name, ide_id, status }>`
-3. Implement `install_skill(skill_path, ide_install_path)` — `fs::create_dir_all` + recursive copy of the skill folder
-4. Implement `sync_all(library_path, ide_targets)` — call `install_skill` for every Missing or Outdated entry
-5. Register all as commands
+4. Implement `install_skill(skill_path, ide_install_path, rename_to: Option<String>)`:
+   - Check if `{ide_install_path}/{skill_name}/` already exists
+   - If it does and its `SKILL.md` does NOT match the source skill, return `Err(ConflictInfo { existing_owner: folder_name })`
+   - Otherwise: `fs::create_dir_all` + recursive copy (using `rename_to` as the folder name if provided)
+5. Implement `sync_all(library_path, ide_targets)` — call `install_skill` for every Missing or Outdated entry; stop and return the first `ConflictInfo` encountered (frontend handles the modal, then resumes)
+6. Register all as commands
 
 ### Frontend (`src/screens/Matrix.tsx`)
-6. On mount: call `scan_library`, `detect_ides`, then `get_install_status`
-7. Render table — skills as rows, IDEs as columns. Header row shows IDE names.
-8. Cells: green ✓ for Current, yellow ⚠ for Outdated, red ✗ for Missing
-9. Click a cell → call `install_skill` for that pair → refresh status
-10. "Sync All" button → call `sync_all` → refresh status. Show a brief toast on completion.
+7. On mount: call `scan_library`, `detect_ides`, then `get_install_status`
+8. Render table — skills as rows, IDEs as columns. Header row shows IDE names.
+9. Cells: green ✓ for Current, yellow ⚠ for Outdated, red ✗ for Missing
+10. Click a cell → call `install_skill` → if conflict returned, show conflict modal; else refresh status
+11. Conflict modal: "Replace / Keep existing / Rename incoming" — on Rename, show a text input for the new folder name, then re-call `install_skill` with `rename_to`
+12. "Sync All" button → call `sync_all` in a loop, pausing at each conflict for user input → refresh status. Show a brief toast on completion.
 
-**Verify:** Open Matrix. Install a skill to one IDE manually. Verify the file appears on disk. Edit the library copy, reopen Matrix, verify it shows ⚠. Click Sync All, verify it turns ✓.
+**Verify:** Open Matrix. Install a skill to one IDE manually. Verify the file appears on disk. Edit the library copy, reopen Matrix, verify it shows ⚠. Click Sync All, verify it turns ✓. Manually place a different skill folder at the same install path and verify the conflict modal appears.
 
 ---
 
-## Phase 4 — Marketplace (1–2 days)
+## Phase 4 — Marketplace + URL Import (1–2 days)
 
-**Goal:** Browse a GitHub-hosted skill repo and add skills to your library.
+**Goal:** Browse a GitHub-hosted skill repo, add skills to your library, and support direct URL import.
 
 ### Backend (`src-tauri/src/marketplace.rs`)
 1. Define `MarketplaceSkill` struct: `name`, `path_in_repo`, `has_assets`
 2. Implement `fetch_marketplace(repo: String, branch: String)` — call `https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1`. Parse the flat tree into skill folders (entries where `path` ends in `/SKILL.md`). Return `Vec<MarketplaceSkill>`.
 3. Implement `fetch_skill_preview(repo, branch, skill_path)` — fetch raw SKILL.md content: `https://raw.githubusercontent.com/{repo}/{branch}/{skill_path}/SKILL.md`
-4. Implement `download_skill(repo, branch, skill_path, library_path)` — fetch SKILL.md + all files under `assets/` (enumerate from the tree), write to `{library_path}/{skill_name}/`. Use `reqwest` (already a Tauri dep).
-5. Register all as commands
+4. Implement `download_skill(repo, branch, skill_path, library_path)` — fetch SKILL.md + all files under `assets/` (enumerate from the tree), write to `{library_path}/{skill_name}/`. Use `reqwest`.
+5. Implement `import_from_url(url: String, library_path: String)`:
+   - Parse the URL to determine type (github.com repo, github.com tree ref, raw file)
+   - For repo/tree URLs: shallow clone with `git2` crate (`--depth 1`) into a temp dir, look for `SKILL.md` at root; if found, copy the folder into library; clean up temp dir
+   - For raw `SKILL.md` URLs: download the file, create `{library_path}/{derived_name}/SKILL.md`
+   - Return the skill name on success, or a descriptive error string
+6. Register all as commands
+
+### Frontend (`src/screens/Library.tsx` — URL import wiring)
+7. In the search/URL bar: detect `https://` prefix on submit
+8. If URL detected: show a small inline spinner, call `import_from_url`, on success refresh library and navigate to the new skill's detail page; on error show an inline error message below the bar
 
 ### Frontend (`src/screens/Marketplace.tsx`)
-6. Left panel: list of configured marketplace sources (from config). Click one to load it.
-7. On source select: call `fetch_marketplace`, display skill list (name, has_assets indicator)
-8. Click a skill: call `fetch_skill_preview`, render markdown in right panel
-9. "Add to Library" button: call `download_skill` → show success toast → optionally navigate to Matrix
+9. Left panel: list of configured marketplace sources (from config). Click one to load it.
+10. On source select: call `fetch_marketplace`, display skill list (name, has_assets indicator)
+11. Click a skill: call `fetch_skill_preview`, render markdown in right panel
+12. "Add to Library" button: call `download_skill` → show success toast → optionally navigate to Matrix
 
-**Verify:** Browse the Anthropic public skills repo. Preview a skill. Add it to your library. Verify the folder appears on disk.
+**Verify:** Browse the Anthropic public skills repo. Preview a skill. Add it to your library. Paste a GitHub repo URL into the Library search bar and verify the skill is downloaded and appears in the library.
 
 ---
 
-## Phase 5 — Polish + Packaging (2–3 days)
+## Phase 5 — Migration + Export + Polish + Packaging (2–3 days)
 
-**Goal:** Shippable installer with no rough edges.
+**Goal:** Shippable installer with Skills-Manager migration, ZIP export, and no rough edges.
 
-1. **Error handling:** wrap all Tauri commands in proper `Result<T, String>` returns. Show user-friendly error toasts on the frontend for common failures (path not found, network error, permission denied).
-2. **Loading states:** add spinners/skeletons on Library, Matrix, and Marketplace while data is loading.
-3. **Empty states:** friendly messages when library is empty, no IDEs detected, marketplace source fails to load.
-4. **Zustand store:** lift shared state (config, detected IDEs, library skills) into a global store so screens don't re-fetch unnecessarily.
-5. **App icon:** design or find a simple icon. Add to Tauri config.
-6. **Window size:** set sensible min-width/height in `tauri.conf.json` (~900×600).
-7. **Build and test installers:**
-   - Windows: `cargo tauri build` → `.msi`
-   - macOS: `cargo tauri build` → `.dmg` (requires macOS machine or CI)
-   - Linux: `cargo tauri build` → `.AppImage`
-8. **Run through all 12 acceptance criteria** from the spec. Fix anything that fails.
+### Skills-Manager Migration
+1. Implement `check_skills_manager()` — check `%LOCALAPPDATA%\Programs\skills-manager\` (Windows) and `~/.skills-manager/` (macOS/Linux). Return the found path or null.
+2. Implement `import_skills_manager(sm_path: String, library_path: String)` — `walkdir` the SM path for any folder containing a `SKILL.md`; copy each into `{library_path}/`. Return count of imported skills.
+3. On app first launch (config has no `migration_skipped` key and `check_skills_manager()` returns a path): show a one-time banner/modal — "Found Skills-Manager. Import your skills?" → "Import" calls `import_skills_manager` then writes `migration_skipped: true` to config → "Skip" just writes `migration_skipped: true`.
+4. If SM path found but folder structure yields no `SKILL.md` files, show "No skills found. Point us at a folder instead?" with a folder picker fallback.
+
+### Export as ZIP
+5. Add `zip = "0.6"` to `Cargo.toml`
+6. Implement `export_library_zip(library_path: String, dest_path: String)` — walk library root with `walkdir`, write all files into a ZIP archive at `dest_path`. Return the final file path.
+7. Wire "Export Library as ZIP" button in Settings: call `dialog::save` to get dest path (default: `~/Downloads/ai-skills-backup-YYYYMMDD.zip`), then call `export_library_zip`, show a success toast with the file path.
+
+### Polish
+8. **Error handling:** wrap all Tauri commands in proper `Result<T, String>` returns. Show user-friendly error toasts for common failures (path not found, network error, permission denied, git clone failed).
+9. **Loading states:** add spinners/skeletons on Library, Matrix, and Marketplace while data loads.
+10. **Empty states:** friendly messages when library is empty, no IDEs detected, marketplace source fails to load.
+11. **Zustand store:** lift shared state (config, detected IDEs, library skills) into a global store so screens don't re-fetch unnecessarily.
+12. **App icon:** design or find a simple icon. Add to Tauri config.
+13. **Window size:** set sensible min-width/height in `tauri.conf.json` (~900×600).
+
+### Packaging
+14. Build and test installers:
+    - Windows: `cargo tauri build` → `.msi`
+    - macOS: `cargo tauri build` → `.dmg` (requires macOS machine or CI)
+    - Linux: `cargo tauri build` → `.AppImage`
+15. Run through all **16 acceptance criteria** from the spec. Fix anything that fails.
 
 ---
 
@@ -165,6 +194,8 @@ tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", features = ["json"] }
 walkdir = "2"
 dirs = "5"
+zip = "0.6"
+git2 = "0.18"       # for URL import of GitHub repos
 
 # Optional: YAML frontmatter parsing
 gray_matter = "0.2"
@@ -190,6 +221,7 @@ If any phase feels too large, split it: build the Rust command and test it with 
 ## Out of scope reminders (do not build these)
 
 - No database — if you find yourself reaching for SQLite, stop and ask whether the filesystem already has the answer
+- No CLI — desktop app only
 - No authentication — marketplace sources are public GitHub repos only in V1
 - No symlinks — copy only; symlinks are a V2 option
 - No MCP management — that's a separate app or a V2 feature

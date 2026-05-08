@@ -78,7 +78,7 @@ If a path exists → IDE is detected and shown in the matrix. If not → hidden 
 
 ### 1. Library
 - List/grid of all skill folders in `{library_root}`
-- Search by name
+- Search by name, plus a URL import field (paste any GitHub repo URL to add directly)
 - Filter by tag (parsed from SKILL.md frontmatter if present)
 - "New Skill" button → creates folder + blank SKILL.md
 - Click a skill → Skill Detail
@@ -113,6 +113,47 @@ If a path exists → IDE is detected and shown in the matrix. If not → hidden 
 - Add undetected IDE manually (name + install path)
 - Marketplace sources (add/remove GitHub repo URLs)
 - "Re-scan IDEs" button
+- "Export Library as ZIP" button → zips the entire library folder to Downloads
+
+---
+
+## URL Import
+
+From the Library search bar, the user can paste a GitHub URL instead of a search term. Supported patterns:
+
+| Pattern | Example |
+|---|---|
+| `https://github.com/{user}/{repo}` | `https://github.com/obra/superpowers` |
+| `https://github.com/{user}/{repo}/tree/{ref}` | `.../tree/v5.0.7` |
+| `https://raw.githubusercontent.com/.../SKILL.md` | direct file link |
+
+**Pipeline:** shallow clone (or raw download) → look for `SKILL.md` at repo root → copy folder into library → show Skill Detail. If no `SKILL.md` is found, show an error. Same code path as "Add to Library" from Marketplace.
+
+---
+
+## Install Conflict Handling
+
+Before copying a skill to an IDE's install path, check whether a file already exists there from a *different* skill (same filename, different source folder). If a collision is detected, show a simple modal:
+
+- **Replace** — overwrite with the incoming skill
+- **Keep existing** — skip this IDE for this install
+- **Rename incoming** — user types an alternate folder name, then install proceeds
+
+Applies to both single-cell installs and Sync All (Sync All pauses at the first conflict and waits for user input before continuing).
+
+---
+
+## Skills-Manager Migration
+
+On first launch, check for an existing Skills-Manager installation:
+- Windows: `%LOCALAPPDATA%\Programs\skills-manager\`
+- macOS: `~/.skills-manager/`
+
+If found, show a one-time prompt: "We found an existing Skills-Manager installation. Would you like to import your skills into the library?"
+
+- "Import" → scan Skills-Manager's known skill folders, copy any folder containing a `SKILL.md` into `{library_root}`. Does not uninstall or modify Skills-Manager.
+- "Skip" → dismissed permanently (stored in config.json as `"migration_skipped": true`).
+- If Skills-Manager's folder structure is unreadable, fall back to a manual folder picker: "Point us at your skills folder."
 
 ---
 
@@ -125,13 +166,17 @@ If a path exists → IDE is detected and shown in the matrix. If not → hidden 
 | `write_skill(path, content)` | Write SKILL.md text to disk |
 | `detect_ides()` | Check known paths, return detected IDEs with resolved install paths |
 | `get_install_status(skill, ides)` | For each IDE, compare library copy vs installed copy by modified_at |
-| `install_skill(skill, ide)` | Copy skill folder to IDE's install path |
-| `sync_all()` | install_skill for every outdated or missing cell in the matrix |
+| `install_skill(skill, ide)` | Copy skill folder to IDE's install path; return conflict info if collision detected |
+| `sync_all()` | install_skill for every outdated or missing cell; pause and return conflict if one is hit |
 | `fetch_marketplace(repo, branch)` | GitHub API: GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1 |
 | `download_skill(repo, skill_path)` | Download SKILL.md + assets/ folder from GitHub into library |
+| `import_from_url(url)` | Clone/download a GitHub URL into library; same as download_skill but accepts freeform URL |
+| `export_library_zip(dest_path)` | Zip `{library_root}` to dest_path using the `zip` crate |
+| `check_skills_manager()` | Check known SM install paths; return found path or null |
+| `import_skills_manager(path)` | Scan path for SKILL.md folders, copy into library |
 | `read_config()` / `write_config()` | Read/write config.json |
 
-Total estimated Rust: ~300 lines across these commands.
+Total estimated Rust: ~400 lines across these commands.
 
 ---
 
@@ -146,6 +191,7 @@ Total estimated Rust: ~300 lines across these commands.
 - Cloud sync
 - Team workspaces
 - Auto-improvement loops
+- CLI
 - Symlink support (copy only in V1; symlinks are a V2 option)
 - Authentication for private marketplace repos (V2)
 
@@ -165,6 +211,10 @@ Total estimated Rust: ~300 lines across these commands.
 10. Settings: manually added IDE appears in the Install Matrix
 11. App ships as a single installer (`.msi` Windows, `.dmg` macOS, `.AppImage` Linux)
 12. Light mode and dark mode both work
+13. URL import: pasting a valid GitHub URL into the Library search bar downloads and adds the skill
+14. Conflict modal appears and all three resolution options work correctly
+15. Export ZIP: produces a valid archive of the library folder in Downloads
+16. Skills-Manager migration: detects an existing install and imports skills correctly
 
 ---
 
