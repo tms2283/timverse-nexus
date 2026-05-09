@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::collections::HashMap;
 use serde::Serialize;
+use crate::config::CustomIde;
 
 /// One entry per supported IDE.
 /// Adding an IDE in V2: add a struct here. No core logic changes elsewhere.
@@ -97,10 +98,11 @@ pub fn all_adapters() -> Vec<IdeAdapter> {
     ]
 }
 
-/// Probe candidate paths and apply user overrides.
+/// Probe candidate paths and apply user overrides; then append user-defined custom IDEs.
 /// Override paths are interpreted as the parent dir; skills_subdir is appended.
+/// Custom IDE paths are taken verbatim (user supplies the full install path).
 #[tracing::instrument(skip_all)]
-pub fn detect(overrides: &HashMap<String, String>) -> Vec<DetectedIde> {
+pub fn detect(overrides: &HashMap<String, String>, custom_ides: &[CustomIde]) -> Vec<DetectedIde> {
     let mut detected = Vec::new();
     let adapters = all_adapters();
 
@@ -143,6 +145,18 @@ pub fn detect(overrides: &HashMap<String, String>) -> Vec<DetectedIde> {
                 detected: true,
             });
         }
+    }
+
+    // 3. Append custom (user-defined) IDEs.
+    // detected = whether the path actually exists today.
+    for c in custom_ides {
+        let exists = std::path::Path::new(&c.install_path).exists();
+        detected.push(DetectedIde {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            install_path: c.install_path.clone(),
+            detected: exists,
+        });
     }
 
     tracing::info!(count = detected.len(), "IDE detection complete");

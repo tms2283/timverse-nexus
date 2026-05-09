@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Config,
+  CustomIde,
   DetectedIde,
   SkillMeta,
   SkillDetail,
@@ -16,8 +17,10 @@ export const readConfig = () => invoke<Config>("read_config");
 export const writeConfig = (config: Config) => invoke<void>("write_config", { config });
 
 // ─── IDEs ────────────────────────────────────────────────────────────────────
-export const detectIdes = (ideOverrides: Record<string, string>) =>
-  invoke<DetectedIde[]>("detect_ides", { ideOverrides: ideOverrides });
+export const detectIdes = (
+  ideOverrides: Record<string, string>,
+  customIdes: CustomIde[]
+) => invoke<DetectedIde[]>("detect_ides", { ideOverrides, customIdes });
 
 // ─── Library ─────────────────────────────────────────────────────────────────
 export const scanLibrary = (libraryPath: string) =>

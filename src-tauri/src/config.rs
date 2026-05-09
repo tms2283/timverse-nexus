@@ -18,7 +18,20 @@ pub struct AppSettings {
     pub theme: String,
     pub default_scenario: String,
     pub ide_overrides: HashMap<String, String>,
+    /// Custom (user-defined) IDEs not in the built-in adapter list.
+    /// `#[serde(default)]` so old configs without this field still load.
+    #[serde(default)]
+    pub custom_ides: Vec<CustomIde>,
     pub projects: Vec<ProjectEntry>,
+}
+
+/// User-added IDE. The user supplies the install path directly (no
+/// candidate-path probing); detection just checks if the path exists.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomIde {
+    pub id: String,            // user-supplied unique id (slug)
+    pub name: String,          // display name
+    pub install_path: String,  // exact path skills get copied into
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +70,7 @@ impl Default for Config {
                 theme: "system".to_string(),
                 default_scenario: "All Skills".to_string(),
                 ide_overrides: HashMap::new(),
+                custom_ides: vec![],
                 projects: vec![],
             },
             scenarios,

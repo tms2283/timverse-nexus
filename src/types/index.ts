@@ -18,7 +18,14 @@ export interface AppSettings {
   theme: Theme;
   default_scenario: string;
   ide_overrides: Record<string, string>;
+  custom_ides: CustomIde[];
   projects: ProjectEntry[];
+}
+
+export interface CustomIde {
+  id: string;
+  name: string;
+  install_path: string;
 }
 
 export interface MarketplaceSourceConfig {

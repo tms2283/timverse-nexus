@@ -21,17 +21,9 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
 5. **Project Workspaces** — manage per-project `.claude/skills/`
 6. **Settings** — paths, themes, sources, export
 
-**Stack:** Tauri 2 + React 19 + Rust + Tailwind + Zustand + Monaco
+**Stack:** Tauri 2 + React 19 + Rust 1.95 + Tailwind 3 + Zustand 5 + Monaco
 **Storage:** Filesystem only — no database
 **V1 IDE targets:** Claude Code, Claude Desktop, Cursor, Codex, Windsurf, VS Code+Copilot, Cline, RooCode
-
-**Modular foundations baked into V1:**
-- IDE adapter pattern (struct list, trivially extensible)
-- Marketplace source trait (GitHub + skills.sh in V1)
-- Typed `HubError` enum (no stringly-typed errors across IPC)
-- `tracing` logs to file from day 1
-- Per-skill `.skill-meta.json` (foundation for V2 update detection)
-- Single `config.json` with logically separated sections (settings/scenarios/sources/projects)
 
 ---
 
@@ -39,25 +31,24 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
 
 | File | Role |
 |---|---|
-| `docs/specs/2026-05-08-ai-ide-hub-spec.md` | **The spec.** Canonical V1 scope. ~330 lines. |
+| `docs/specs/2026-05-08-ai-ide-hub-spec.md` | **The spec.** Canonical V1 scope. |
 | `docs/plans/2026-05-08-v1-build-plan.md` | **The build plan.** 8 phases, exact commands. |
-| `docs/v2-notes.md` | **V2 roadmap.** Features deferred from V1, with notes on which already have V1 architectural prep. |
+| `docs/v2-notes.md` | **V2 roadmap.** Features deferred from V1, with V1 prep status. |
 | `HANDOFF.md` (this file) | Continuity log. Update at end of every session. |
-| `docs/superpowers/specs/archive/2026-05-04-ai-ide-hub-design.ARCHIVED.md` | Old 1700-line spec. Archived 2026-05-08. Reference only. |
+| `docs/superpowers/specs/archive/2026-05-04-ai-ide-hub-design.ARCHIVED.md` | Old 1700-line spec. Reference only. |
 
 ---
 
-## 3. Decision History (summary)
+## 3. Decision History
 
 | Date | Decision |
 |---|---|
-| 2026-05-04 | Original 1700-line spec (Tauri + Rust + SQLite + MCP supervisor + plugin SDK + eval harness + token optimizer + cloud sync) |
-| 2026-05-08 | Scope reset to a focused one-page spec; old spec archived |
-| 2026-05-08 | Added 4 small features back from old spec: URL import, conflict modal, ZIP export, Skills-Manager migration |
-| 2026-05-08 | Researched 5 existing skills-manager apps on GitHub; added 4 features inspired by xingkongliang's app: scenarios, project workspaces, skills.sh source, enable/disable toggle |
-| 2026-05-08 | Final pass: added modular architecture foundations (IDE/source traits, HubError enum, tracing logs, .skill-meta.json) and split V2 ideas into separate doc |
-
-**Key insight from existing-app research:** xingkongliang/skills-manager (Tauri + React + Rust + SQLite, 26 stars, MIT, 15 IDE targets) is the closest existing app. Worth borrowing concepts, not forking — its SQLite + CLI + i18n bring back complexity we deliberately cut.
+| 2026-05-04 | Original 1700-line spec written |
+| 2026-05-08 | Scope reset to focused one-page spec; old spec archived |
+| 2026-05-08 | Added URL import, conflict modal, ZIP export, Skills-Manager migration |
+| 2026-05-08 | Researched 5 existing skills-manager apps; added scenarios, project workspaces, skills.sh, enable/disable toggle |
+| 2026-05-08 | Added modular foundations (IDE/source traits, HubError, tracing, .skill-meta.json) and split V2 ideas into separate doc |
+| 2026-05-08 | **Phase 0 complete: scaffold compiles clean, all foundations verified** |
 
 ---
 
@@ -69,32 +60,40 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
     SKILL.md
     .skill-meta.json         ← source URL, commit hash, validation status
     assets/
-      ...
 
 {app_config_dir}/config.json      ← {settings, scenarios, marketplace_sources, migration_skipped}
-{app_config_dir}/logs/hub.log     ← rotating tracing logs
+{app_data_local}/ai-ide-hub/logs/hub.log     ← rotating tracing logs
 ```
 
-No SQLite. Filesystem is the registry. Install status by `modified_at` comparison. Disabled skills live as `{name}.disabled/` (renamed folder).
+No SQLite. Filesystem is the registry. Disabled skills live as `{name}.disabled/` (renamed folder).
 
 ---
 
 ## 5. Current State & Next Action
 
-**Spec:** Written and approved (`docs/specs/2026-05-08-ai-ide-hub-spec.md`)
-**Build plan:** Written (`docs/plans/2026-05-08-v1-build-plan.md` — 8 phases)
-**V2 notes:** Written (`docs/v2-notes.md`)
-**Source code:** Does not exist yet.
+**Phase 0 — DONE ✅**
+- Scaffold compiles clean (`cargo check`: 0 warnings, 0 errors, 1.05s)
+- 6 routes navigable
+- All 32 Tauri commands registered (Phase 1 implemented; Phase 2+ stubs that log + return defaults)
+- Foundation architecture in place: typed `HubError`, `IdeAdapter` list, `MarketplaceSource` trait with async_trait + Box<dyn> dispatch
+- tracing wired to `app_data_local/ai-ide-hub/logs/hub.log`
+- Placeholder icons generated
 
-### Next action: Start Phase 0 of the build plan
+**Phase 1 — IN PROGRESS**
+Backend done in Phase 0. Frontend wiring needed:
+- Settings: theme picker writes to config (not just local state) ← needs persistence
+- Settings: library path folder picker integration
+- Settings: re-scan IDEs button wired
+- Settings: per-IDE override path inputs
+- Settings: marketplace sources add/remove/toggle UI
+- Store refactor: `patchConfig` pattern with optimistic update + rollback
 
-```
-cd "L:/Projects/Skills App/ai-ide-hub"
-cargo install create-tauri-app   # if not already installed
-cargo create-tauri-app .         # choose React + TypeScript
-```
+### Next action: Continue Phase 1 wiring (frontend)
 
-Then follow `docs/plans/2026-05-08-v1-build-plan.md` Phase 0 step by step. Phase 0 now includes setting up `HubError`, `tracing`, the `IdeAdapter` struct list, and the `MarketplaceSource` trait scaffolding — these are the foundations everything else builds on.
+Architectural decision points to keep in mind:
+- Single source of truth: `config` in Zustand. Theme reads from `config.settings.theme`, not separate state.
+- Optimistic update pattern: edit → mutate config → write to disk → rollback on error.
+- No save button — every change persists immediately.
 
 ---
 
@@ -102,27 +101,47 @@ Then follow `docs/plans/2026-05-08-v1-build-plan.md` Phase 0 step by step. Phase
 
 SQLite · keychain · MCP management · token optimizer · eval harness · plugin SDK · WASM · cloud sync · team workspaces · CLI · symlinks (V2) · update detection (V2) · diff view (V2) · private repo auth (V2)
 
-V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`. Don't build them in V1.
+V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`.
 
 ---
 
 ## 7. Git Log
 
 ```
-e828e87  spec: add 4 recovered features from archived spec
-d8d1c46  reset: replace 1700-line spec with focused one-page spec + build plan
-(initial commit predating reset)
+Latest first:
+phase 0: scaffold compiles clean, all foundations in place      (Phase 0 done)
+spec: add 4 features inspired by existing apps + modular foundations + V2 notes
+spec: add 4 recovered features from archived spec
+reset: replace 1700-line spec with focused one-page spec + build plan
 ```
-
-Update this section after each commit.
 
 ---
 
-## 8. How to Continue
+## 8. How to Run / Develop
+
+```bash
+# Install Rust (one-time): winget install Rustlang.Rustup
+
+# In project dir:
+npm install              # frontend deps (one-time, done)
+npm run tauri:dev        # launches the desktop app
+
+# Or piecewise:
+npm run dev              # vite frontend on :1420 (alone, no Rust window)
+cargo check              # quick Rust syntax/type check
+cargo build              # produce a debug binary
+cargo tauri build        # produce a release installer
+```
+
+The cargo binary is at `~/.rustup/toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe` if PATH issues hit.
+
+---
+
+## 9. How to Continue
 
 1. Read this file
 2. Read `docs/specs/2026-05-08-ai-ide-hub-spec.md`
-3. Skim `docs/v2-notes.md` so you know what's deferred and why
-4. Check §5 above for current state and next action
+3. Skim `docs/v2-notes.md`
+4. Check §5 for current state and next action
 5. Follow the build plan phase by phase
 6. Update §5 and §7 of this file at end of each session

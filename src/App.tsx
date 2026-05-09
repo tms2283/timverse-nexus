@@ -11,20 +11,31 @@ import Projects from "./routes/Projects";
 import Settings from "./routes/Settings";
 
 export default function App() {
-  const { theme, setConfig, setDetectedIdes } = useAppStore();
+  const config = useAppStore((s) => s.config);
+  const setConfig = useAppStore((s) => s.setConfig);
+  const setDetectedIdes = useAppStore((s) => s.setDetectedIdes);
+  const setBootstrapError = useAppStore((s) => s.setBootstrapError);
 
   // Bootstrap: load config + detect IDEs once on mount
   useEffect(() => {
-    readConfig()
-      .then((cfg) => {
+    (async () => {
+      try {
+        const cfg = await readConfig();
         setConfig(cfg);
-        return detectIdes(cfg.settings.ide_overrides);
-      })
-      .then(setDetectedIdes)
-      .catch(console.error);
-  }, []);
+        const ides = await detectIdes(
+          cfg.settings.ide_overrides,
+          cfg.settings.custom_ides ?? []
+        );
+        setDetectedIdes(ides);
+      } catch (err) {
+        console.error("bootstrap failed:", err);
+        setBootstrapError(String(err));
+      }
+    })();
+  }, [setConfig, setDetectedIdes, setBootstrapError]);
 
-  // Dark mode: react to theme changes
+  // Dark mode: derived directly from config.settings.theme — single source of truth.
+  const theme = config?.settings.theme ?? "system";
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "dark") {

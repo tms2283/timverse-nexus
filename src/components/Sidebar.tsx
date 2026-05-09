@@ -18,8 +18,8 @@ const NAV_ITEMS = [
 ];
 
 export default function Sidebar() {
-  const { activeScenario, config } = useAppStore();
-  const scenarioNames = config ? Object.keys(config.scenarios) : ["All Skills"];
+  const config = useAppStore((s) => s.config);
+  const activeScenario = config?.settings.default_scenario ?? "All Skills";
 
   return (
     <aside className="w-48 flex-shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
@@ -28,8 +28,11 @@ export default function Sidebar() {
         <h1 className="text-sm font-bold text-gray-900 dark:text-white tracking-tight">
           AI IDE Hub
         </h1>
-        {/* Scenario picker (minimal for now) */}
-        <button className="flex items-center gap-1 mt-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
+        {/* Scenario picker (Phase 3 will wire CRUD; for now read-only) */}
+        <button
+          className="flex items-center gap-1 mt-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+          title="Switch scenario (Phase 3)"
+        >
           <span className="truncate max-w-[110px]">{activeScenario}</span>
           <ChevronDown size={11} />
         </button>

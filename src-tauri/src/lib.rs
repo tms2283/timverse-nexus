@@ -67,45 +67,58 @@ fn write_config(cfg: config::Config) -> Result<(), HubError> {
 }
 
 #[tauri::command]
-#[tracing::instrument(skip(ide_overrides))]
-fn detect_ides(ide_overrides: HashMap<String, String>) -> Vec<ides::DetectedIde> {
-    ides::detect(&ide_overrides)
+#[tracing::instrument(skip(ide_overrides, custom_ides))]
+fn detect_ides(
+    ide_overrides: HashMap<String, String>,
+    custom_ides: Vec<config::CustomIde>,
+) -> Vec<ides::DetectedIde> {
+    ides::detect(&ide_overrides, &custom_ides)
 }
 
 // ─── Phase 2 commands: Library ───────────────────────────────────────────────
-// Stubs — return empty / not implemented.
 
 #[tauri::command]
 #[tracing::instrument]
 fn scan_library(library_path: String) -> Result<Vec<library::SkillMeta>, HubError> {
-    tracing::warn!(library_path, "scan_library — stub, returns empty");
-    Ok(vec![])
+    library::scan(std::path::Path::new(&library_path))
 }
 
 #[tauri::command]
 #[tracing::instrument]
 fn read_skill(skill_path: String) -> Result<library::SkillDetail, HubError> {
-    Err(HubError::NotFound(format!("read_skill not implemented yet (path: {skill_path})")))
+    library::read_detail(std::path::Path::new(&skill_path))
 }
 
 #[tauri::command]
 #[tracing::instrument(skip(content))]
 fn write_skill(skill_path: String, content: String) -> Result<(), HubError> {
-    std::fs::write(&skill_path, content)?;
+    let path = std::path::Path::new(&skill_path);
+    let skill_md = if path.is_dir() {
+        path.join("SKILL.md")
+    } else {
+        path.to_path_buf()
+    };
+    if let Some(parent) = skill_md.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&skill_md, content)?;
     Ok(())
 }
 
 #[tauri::command]
 #[tracing::instrument]
-fn add_asset(skill_path: String, src_path: String) -> Result<(), HubError> {
-    Err(HubError::NotFound(format!("add_asset not implemented (skill: {skill_path}, src: {src_path})")))
+fn add_asset(skill_path: String, src_path: String) -> Result<String, HubError> {
+    let dest = library::add_asset_to_skill(
+        std::path::Path::new(&skill_path),
+        std::path::Path::new(&src_path),
+    )?;
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
 #[tracing::instrument]
-fn validate_skill(skill_path: String) -> Result<serde_json::Value, HubError> {
-    let _ = skill_path;
-    Ok(serde_json::json!({ "status": "ok", "messages": [] }))
+fn validate_skill(skill_path: String) -> Result<library::ValidationResult, HubError> {
+    Ok(library::validate(std::path::Path::new(&skill_path)))
 }
 
 // ─── Phase 4 commands: Install Matrix ────────────────────────────────────────
