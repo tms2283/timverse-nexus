@@ -1,0 +1,43 @@
+[package]
+name = "ai-ide-hub"
+version = "0.1.0"
+description = "AI IDE Skills Manager"
+authors = ["tmsch"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "ai_ide_hub_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri              = { version = "2", features = [] }
+tauri-plugin-dialog  = "2"
+tauri-plugin-opener  = "2"
+tauri-plugin-shell   = "2"
+
+serde        = { version = "1", features = ["derive"] }
+serde_json   = "1"
+tokio        = { version = "1", features = ["full"] }
+reqwest      = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+walkdir      = "2"
+dirs         = "5"
+zip          = "0.6"
+git2         = "0.18"  # default features include https + schannel on Windows
+tracing      = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender   = "0.2"
+gray_matter  = "0.2"
+chrono       = { version = "0.4", features = ["serde"] }
+thiserror    = "1"
+async-trait  = "0.1"
+
+[profile.release]
+panic         = "abort"
+codegen-units = 1
+lto           = true
+opt-level     = "s"
+strip         = true
