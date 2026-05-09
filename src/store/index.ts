@@ -1,40 +1,27 @@
 import { create } from "zustand";
 import type { Config, DetectedIde, SkillMeta, Theme } from "../types";
-import { writeConfig as writeConfigCmd, detectIdes as detectIdesCmd } from "../lib/invoke";
+import {
+  writeConfig as writeConfigCmd,
+  detectIdes as detectIdesCmd,
+  scanLibrary,
+} from "../lib/invoke";
 
 interface AppStore {
-  // ─── Source of truth ─────────────────────────────────────────────────────
-  /** The single canonical config. Theme, scenario, sources, projects all read from here. */
   config: Config | null;
-  /** Latest IDE detection result. Refreshed when config.settings.ide_overrides or custom_ides change. */
   detectedIdes: DetectedIde[];
   librarySkills: SkillMeta[];
-
-  // ─── UI-only ephemeral state ─────────────────────────────────────────────
   bootstrapError: string | null;
 
-  // ─── Setters (raw) ────────────────────────────────────────────────────────
   setConfig: (config: Config) => void;
   setDetectedIdes: (ides: DetectedIde[]) => void;
   setLibrarySkills: (skills: SkillMeta[]) => void;
   setBootstrapError: (err: string | null) => void;
 
-  // ─── Optimistic config patch with persistence + rollback ──────────────────
-  /**
-   * Mutate the config draft, then persist atomically.
-   * Optimistic: applies in-memory immediately so the UI reflects the change.
-   * Rolls back on persist failure.
-   *
-   * Usage:
-   *   await patchConfig((cfg) => { cfg.settings.theme = "dark"; });
-   */
   patchConfig: (mutator: (cfg: Config) => void) => Promise<void>;
-
-  // ─── IDE detection refresh ────────────────────────────────────────────────
-  /** Re-run IDE detection using the current config's overrides + custom IDEs. */
   refreshIdes: () => Promise<void>;
+  refreshLibrary: () => Promise<void>;
 
-  // ─── Derived helpers (read-only) ─────────────────────────────────────────
+  // Derived (call as functions — they read from config which is reactive)
   theme: () => Theme;
   activeScenario: () => string;
   scenarioSkills: () => string[] | null;
@@ -53,24 +40,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   patchConfig: async (mutator) => {
     const prev = get().config;
-    if (!prev) {
-      console.warn("patchConfig called before config loaded");
-      return;
-    }
-
-    // Deep-clone so the mutator can mutate freely without aliasing.
-    // structuredClone is the modern, faster alternative to JSON.parse(JSON.stringify(...)).
+    if (!prev) return;
     const next: Config = structuredClone(prev);
     mutator(next);
-
-    // Optimistic in-memory update first
     set({ config: next });
-
-    // Persist; rollback on failure
     try {
       await writeConfigCmd(next);
     } catch (err) {
-      console.error("patchConfig: persist failed, rolling back:", err);
       set({ config: prev });
       throw err;
     }
@@ -90,7 +66,17 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
   },
 
-  // Derived state — components read these and re-render when config changes.
+  refreshLibrary: async () => {
+    const cfg = get().config;
+    if (!cfg) return;
+    try {
+      const skills = await scanLibrary(cfg.settings.library_path);
+      set({ librarySkills: skills });
+    } catch (err) {
+      console.error("refreshLibrary failed:", err);
+    }
+  },
+
   theme: () => get().config?.settings.theme ?? "system",
   activeScenario: () => get().config?.settings.default_scenario ?? "All Skills",
   scenarioSkills: () => {

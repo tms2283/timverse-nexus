@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useAppStore } from "./store";
 import { readConfig, detectIdes } from "./lib/invoke";
 import Sidebar from "./components/Sidebar";
+import { ToastContainer } from "./components/Toast";
 import Library from "./routes/Library";
 import SkillDetail from "./routes/SkillDetail";
 import Matrix from "./routes/Matrix";
@@ -15,6 +16,7 @@ export default function App() {
   const setConfig = useAppStore((s) => s.setConfig);
   const setDetectedIdes = useAppStore((s) => s.setDetectedIdes);
   const setBootstrapError = useAppStore((s) => s.setBootstrapError);
+  const refreshLibrary = useAppStore((s) => s.refreshLibrary);
 
   // Bootstrap: load config + detect IDEs once on mount
   useEffect(() => {
@@ -27,6 +29,11 @@ export default function App() {
           cfg.settings.custom_ides ?? []
         );
         setDetectedIdes(ides);
+        // Kick off library scan in background — doesn't block the UI
+        const skills = await import("./lib/invoke").then((m) =>
+          m.scanLibrary(cfg.settings.library_path)
+        );
+        useAppStore.getState().setLibrarySkills(skills);
       } catch (err) {
         console.error("bootstrap failed:", err);
         setBootstrapError(String(err));
@@ -69,6 +76,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
           </Routes>
         </main>
+        <ToastContainer />
       </div>
     </BrowserRouter>
   );
