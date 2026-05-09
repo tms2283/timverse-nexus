@@ -1,32 +1,41 @@
 # AI IDE Hub — V1 Build Plan
 
-**Spec:** `docs/specs/2026-05-08-ai-ide-hub-spec.md`  
-**Date:** 2026-05-08  
-**Estimated total:** 4–6 weeks solo, building incrementally with a working app at every phase end.
+**Spec:** `docs/specs/2026-05-08-ai-ide-hub-spec.md`
+**V2 notes:** `docs/v2-notes.md`
+**Date:** 2026-05-08
+**Estimated total:** 6–8 weeks solo, building incrementally with a working app at every phase end.
 
 ---
 
 ## Guiding principles
 
 - Every phase ends with a **runnable app**. Never more than one phase of broken state.
-- Build backend command first, wire frontend second. Don't design UI for features that don't work yet.
-- Resist adding anything not in the spec. If an idea comes up mid-build, write it in a `NOTES.md` and keep moving.
+- Build backend command first (as a pure function), wire frontend second (thin Tauri command wraps the pure fn).
+- Every Tauri command returns `Result<T, HubError>`. No stringly-typed errors.
+- Use `tracing` from day 1 — every command logs entry, params, exit.
+- Resist adding anything not in the spec. If an idea comes up mid-build, write it in `docs/v2-notes.md` and keep moving.
 
 ---
 
-## Phase 0 — Scaffold (½ day)
+## Phase 0 — Scaffold + Foundations (1 day)
 
-**Goal:** `cargo tauri dev` launches a window with a sidebar and placeholder screens.
+**Goal:** `cargo tauri dev` launches a window with sidebar, dark mode, and the foundation traits/types in place.
 
-Tasks:
+### Scaffold
 1. `cargo create-tauri-app ai-ide-hub` — choose React + TypeScript template
-2. Install frontend deps: `react-router-dom`, `zustand`, `tailwindcss`, `@tailwindcss/typography`, `react-markdown`, `@monaco-editor/react`
-3. Create 5 placeholder route components: `Library`, `SkillDetail`, `Matrix`, `Marketplace`, `Settings`
-4. Build a sidebar nav with icons linking to each route
-5. Add light/dark mode toggle (Tailwind `dark:` classes, store preference in localStorage)
-6. Verify: app launches, sidebar works, dark mode toggles
+2. Frontend deps: `react-router-dom`, `zustand`, `tailwindcss`, `@tailwindcss/typography`, `react-markdown`, `@monaco-editor/react`, `lucide-react`
+3. Create 6 placeholder route components: `Library`, `SkillDetail`, `Matrix`, `Marketplace`, `Projects`, `Settings`
+4. Sidebar nav with icons linking to each route
+5. Light/dark mode toggle (Tailwind `dark:` classes, store preference in localStorage)
 
-**Deliverable:** Empty but navigable shell.
+### Foundations (in `src-tauri/src/lib.rs` and friends)
+6. Define `HubError` enum with all V1 variants (NotFound, InvalidPath, PermissionDenied, ConflictDetected, NetworkError, InvalidManifest, Io, Git, Other). Implement `From<std::io::Error>`. Implement `serde::Serialize`.
+7. Add `tracing` + `tracing-subscriber` deps. Initialize logging at app start writing to `app_data_dir/logs/hub.log` with daily rotation.
+8. Define `IdeAdapter` struct + `SkillFormat` enum. Create `src-tauri/src/ides.rs` with the 8 hardcoded adapter structs (only data, no logic yet).
+9. Define `MarketplaceSource` trait in `src-tauri/src/marketplace/mod.rs`. Create empty stubs for `github.rs` and `skillssh.rs` files.
+10. Verify: app launches, sidebar works, dark mode toggles, log file is created on launch.
+
+**Deliverable:** Empty but navigable shell with the foundation types compiled and logging working.
 
 ---
 
@@ -34,159 +43,176 @@ Tasks:
 
 **Goal:** App reads/writes `config.json` and shows detected IDEs in Settings.
 
-### Backend (`src-tauri/src/config.rs`)
-1. Define `Config` struct: `library_path`, `ide_overrides` (HashMap), `marketplace_sources` (Vec), `migration_skipped` (bool)
-2. Implement `read_config()` — read from `{app_config_dir}/config.json`, create with defaults if missing
-3. Implement `write_config(config: Config)` — serialize and write
-4. Register both as Tauri commands
+### Backend
+1. Define nested `Config` struct: `settings`, `scenarios`, `marketplace_sources`, `migration_skipped`. Each section is its own struct.
+2. Implement `read_config()` — read from `{app_config_dir}/config.json`, create with defaults if missing (default scenario "All Skills" → null, default marketplace_sources includes skills.sh and the Anthropic public repo).
+3. Implement `write_config(config: Config)` — serialize and write atomically (write to temp file, rename).
+4. Implement `detect_ides()` — iterate the `IdeAdapter` list from Phase 0, check each `candidate_paths`, return Vec of detected with resolved install path = `parent / skills_subdir`.
 
-### Backend (`src-tauri/src/ide.rs`)
-5. Define `IdeTarget` struct: `id`, `name`, `install_path`, `detected: bool`
-6. Define the lookup table — hardcode the 8 IDEs and their candidate paths (see spec §IDE Detection)
-7. Implement `detect_ides()` — iterate candidates, `Path::exists()` check, return Vec<IdeTarget>
-8. Register as Tauri command
+### Frontend
+5. On mount of Settings: call `read_config` and `detect_ides`
+6. Show detected IDEs list with their resolved paths
+7. "Re-scan IDEs" button calls `detect_ides` again
+8. Library path: folder picker via Tauri dialog plugin
+9. Theme selector (light / dark / system)
+10. Add IDE manually: name + path inputs → writes to `config.settings.ide_overrides`
+11. Marketplace sources list — add/remove/enable/disable
 
-### Frontend (`src/screens/Settings.tsx`)
-9. On mount: call `read_config` and `detect_ides`
-10. Show detected IDEs list with their resolved paths
-11. "Re-scan IDEs" button calls `detect_ides` again
-12. Library path: show current value, folder picker button calls `dialog::open` (Tauri dialog plugin), writes updated config
-13. Add IDE manually: name + path text inputs + "Add" button → writes to `config.ide_overrides`
-14. Marketplace sources list: add/remove URL entries → writes config
-15. "Export Library as ZIP" button — wired up in Phase 5
-
-**Verify:** Settings screen shows your real IDEs. Change library path, reopen app, path is remembered.
+**Verify:** Settings shows real IDEs, library path persists across launches, log file shows command entries.
 
 ---
 
-## Phase 2 — Library Screen (1–2 days)
+## Phase 2 — Library + Validator (2 days)
 
-**Goal:** Library screen lists all skills in the configured folder.
+**Goal:** Library screen lists all skills with validation badges.
 
-### Backend (`src-tauri/src/library.rs`)
-1. Define `SkillMeta` struct: `name`, `path`, `modified_at` (Unix timestamp), `has_assets`, `tags` (Vec<String>)
-2. Implement `scan_library(library_path: String)` — `fs::read_dir`, one entry per subfolder that contains a `SKILL.md`. Parse YAML frontmatter for tags if present (use `gray_matter` crate or simple regex for `tags:` line).
-3. Implement `read_skill(skill_path: String)` → returns `{ markdown: String, assets: Vec<{ name, size, path }> }`
-4. Implement `write_skill(skill_path: String, content: String)` → `fs::write`
-5. Register all three as commands
+### Backend
+1. Define `SkillMeta` struct: `name`, `path`, `modified_at`, `has_assets`, `tags`, `validation_status`, `source_type` (read from `.skill-meta.json` if present).
+2. Implement `validate_skill(skill_path)` — parse SKILL.md frontmatter; check name + description; return `(status, messages)`.
+3. Implement `scan_library(library_path)` — walk directory, validate each, return Vec<SkillMeta>.
+4. Implement `read_skill(skill_path)` → returns `{ markdown, assets, meta }` where meta is `.skill-meta.json` contents.
+5. Implement `write_skill(skill_path, content)` — overwrite SKILL.md.
+6. Implement `add_asset(skill_path, src_path)` — copy file into `assets/`.
 
-### Frontend (`src/screens/Library.tsx`)
-6. On mount: call `scan_library` with path from config
-7. Show skills as a card grid (name, tag pills, asset count, last modified)
-8. Search/URL input bar — if the value starts with `https://`, treat it as a URL import (wired in Phase 4); otherwise filter by name client-side
-9. Tag filter chips filter by tag client-side
-10. "New Skill" button: prompt for name → `invoke('write_skill', { path: library/name/SKILL.md, content: blank template })` → refresh list
-11. Click card → navigate to `/skill/:encodedPath`
+### Frontend (Library)
+7. Top bar: scenario picker (placeholder until Phase 3), search/URL input, "New Skill" button
+8. Card grid: each card shows name, tag pills, asset count, modified date, source badge, validation dot
+9. Search input filters by name client-side; if value starts with `https://`, switch to URL import mode (wired in Phase 5)
+10. "New Skill" → name prompt → write blank SKILL.md template
 
-### Frontend (`src/screens/SkillDetail.tsx`)
-12. Read `skill_path` from route params
-13. On mount: call `read_skill`
-14. Render markdown with `react-markdown` + `@tailwindcss/typography`
-15. Assets section: list files with name + size. "Add Asset" → `dialog::open` (file picker) → copy file into `assets/` via a new `add_asset(skill_path, src_path)` Tauri command
-16. "Edit" button: swap markdown view for Monaco editor pre-filled with raw text. "Save" calls `write_skill`. "Cancel" reverts.
+### Frontend (SkillDetail)
+11. Read skill_path from route, call `read_skill`
+12. Render markdown; show source banner from `.skill-meta.json` if present
+13. Asset list with sizes; "Add Asset" via file picker
+14. "Edit" button swaps to Monaco; "Save" writes back
 
-**Verify:** Skills in your real library folder appear. Edit and save a SKILL.md. Add an asset file.
+**Verify:** Real skills appear, validation badges show correctly on a deliberately broken skill.
 
 ---
 
-## Phase 3 — Install Matrix + Conflict Handling (1–2 days)
+## Phase 3 — Scenarios (1 day)
 
-**Goal:** Matrix screen shows install status, can sync skills to IDEs, and handles collisions gracefully.
+**Goal:** Scenarios fully working — switch between named skill sets across Library and Matrix.
 
-### Backend (`src-tauri/src/install.rs`)
-1. Define `InstallStatus` enum: `Current`, `Outdated`, `Missing`
-2. Define `ConflictInfo` struct: `skill_name`, `ide_id`, `existing_owner` (folder name of the skill already at that path)
-3. Implement `get_install_status(library_path, ide_targets)` — for each (skill, ide) pair:
-   - Build the expected install path: `{ide.install_path}/{skill_name}/SKILL.md`
-   - If file doesn't exist → `Missing`
-   - If `installed.modified_at < library.modified_at` → `Outdated`
-   - Else → `Current`
-   - Return `Vec<{ skill_name, ide_id, status }>`
-4. Implement `install_skill(skill_path, ide_install_path, rename_to: Option<String>)`:
-   - Check if `{ide_install_path}/{skill_name}/` already exists
-   - If it does and its `SKILL.md` does NOT match the source skill, return `Err(ConflictInfo { existing_owner: folder_name })`
-   - Otherwise: `fs::create_dir_all` + recursive copy (using `rename_to` as the folder name if provided)
-5. Implement `sync_all(library_path, ide_targets)` — call `install_skill` for every Missing or Outdated entry; stop and return the first `ConflictInfo` encountered (frontend handles the modal, then resumes)
-6. Register all as commands
+### Backend
+1. `list_scenarios()` — return `Vec<Scenario { name, skills: Option<Vec<String>> }>`
+2. `create_scenario(name)` / `rename_scenario(old, new)` / `delete_scenario(name)` — config writes
+3. `add_to_scenario(skill, scenario)` / `remove_from_scenario(skill, scenario)` — config writes
+4. `set_active_scenario(name)` — write `settings.default_scenario`
 
-### Frontend (`src/screens/Matrix.tsx`)
-7. On mount: call `scan_library`, `detect_ides`, then `get_install_status`
-8. Render table — skills as rows, IDEs as columns. Header row shows IDE names.
-9. Cells: green ✓ for Current, yellow ⚠ for Outdated, red ✗ for Missing
-10. Click a cell → call `install_skill` → if conflict returned, show conflict modal; else refresh status
-11. Conflict modal: "Replace / Keep existing / Rename incoming" — on Rename, show a text input for the new folder name, then re-call `install_skill` with `rename_to`
-12. "Sync All" button → call `sync_all` in a loop, pausing at each conflict for user input → refresh status. Show a brief toast on completion.
+### Frontend
+5. Scenario picker component (used in Library + Matrix top bars): dropdown showing all scenarios, current one highlighted, "New Scenario..." option
+6. Scenario manager modal (gear icon): rename, delete, view membership
+7. Per-skill "Add to scenarios..." button in Skill Detail → multiselect modal
+8. Library and Matrix screens filter by active scenario (Library hides cards not in scenario; Matrix only shows rows in scenario)
+9. Zustand store holds active scenario; switching triggers refresh of dependent views
 
-**Verify:** Open Matrix. Install a skill to one IDE manually. Verify the file appears on disk. Edit the library copy, reopen Matrix, verify it shows ⚠. Click Sync All, verify it turns ✓. Manually place a different skill folder at the same install path and verify the conflict modal appears.
+**Verify:** Create "Work" scenario, add 3 skills, switch to it, Library shows only those 3.
 
 ---
 
-## Phase 4 — Marketplace + URL Import (1–2 days)
+## Phase 4 — Install Matrix + Conflict Handling + Enable/Disable (2 days)
 
-**Goal:** Browse a GitHub-hosted skill repo, add skills to your library, and support direct URL import.
+**Goal:** Matrix screen handles install, update, enable/disable, and conflicts cleanly.
 
-### Backend (`src-tauri/src/marketplace.rs`)
-1. Define `MarketplaceSkill` struct: `name`, `path_in_repo`, `has_assets`
-2. Implement `fetch_marketplace(repo: String, branch: String)` — call `https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1`. Parse the flat tree into skill folders (entries where `path` ends in `/SKILL.md`). Return `Vec<MarketplaceSkill>`.
-3. Implement `fetch_skill_preview(repo, branch, skill_path)` — fetch raw SKILL.md content: `https://raw.githubusercontent.com/{repo}/{branch}/{skill_path}/SKILL.md`
-4. Implement `download_skill(repo, branch, skill_path, library_path)` — fetch SKILL.md + all files under `assets/` (enumerate from the tree), write to `{library_path}/{skill_name}/`. Use `reqwest`.
-5. Implement `import_from_url(url: String, library_path: String)`:
-   - Parse the URL to determine type (github.com repo, github.com tree ref, raw file)
-   - For repo/tree URLs: shallow clone with `git2` crate (`--depth 1`) into a temp dir, look for `SKILL.md` at root; if found, copy the folder into library; clean up temp dir
-   - For raw `SKILL.md` URLs: download the file, create `{library_path}/{derived_name}/SKILL.md`
-   - Return the skill name on success, or a descriptive error string
-6. Register all as commands
+### Backend
+1. Define `InstallStatus` enum: `Current`, `Outdated`, `Disabled`, `Missing`
+2. Define `ConflictInfo` struct
+3. `get_install_status(library_path, ide_targets, scenario_skills)` — for each (skill, ide) pair: check if `{install_path}/{name}.disabled/` exists → Disabled; else compare modified times → Current/Outdated/Missing
+4. `install_skill(skill_path, ide_install_path, rename_to: Option<String>)` — collision detection → returns ConflictInfo if needed; else recursive copy
+5. `enable_skill(skill, ide)` / `disable_skill(skill, ide)` — rename folder between `name/` and `name.disabled/`
+6. `sync_all(scenario_name)` — iterate skills in scenario × detected IDEs; call install_skill on Missing/Outdated; stop and return at first conflict
 
-### Frontend (`src/screens/Library.tsx` — URL import wiring)
-7. In the search/URL bar: detect `https://` prefix on submit
-8. If URL detected: show a small inline spinner, call `import_from_url`, on success refresh library and navigate to the new skill's detail page; on error show an inline error message below the bar
+### Frontend
+7. Matrix table: rows = scenario skills, cols = detected IDEs
+8. Cells: ✓ Current (green), ⚠ Outdated (yellow), ⏸ Disabled (gray), ✗ Missing (red)
+9. Click cell → install or update
+10. Right-click / context menu: Disable / Enable / Uninstall
+11. Conflict modal: Replace / Keep / Rename (text input on Rename)
+12. "Sync All" button → loops, pausing at conflicts for input; toast on completion
 
-### Frontend (`src/screens/Marketplace.tsx`)
-9. Left panel: list of configured marketplace sources (from config). Click one to load it.
-10. On source select: call `fetch_marketplace`, display skill list (name, has_assets indicator)
-11. Click a skill: call `fetch_skill_preview`, render markdown in right panel
-12. "Add to Library" button: call `download_skill` → show success toast → optionally navigate to Matrix
-
-**Verify:** Browse the Anthropic public skills repo. Preview a skill. Add it to your library. Paste a GitHub repo URL into the Library search bar and verify the skill is downloaded and appears in the library.
+**Verify:** Install one skill, edit library copy → ⚠. Disable → ⏸. Sync All sees only the active scenario.
 
 ---
 
-## Phase 5 — Migration + Export + Polish + Packaging (2–3 days)
+## Phase 5 — Marketplace + URL Import (2 days)
 
-**Goal:** Shippable installer with Skills-Manager migration, ZIP export, and no rough edges.
+**Goal:** Browse skills.sh and GitHub repos; add to library with `.skill-meta.json`.
+
+### Backend
+1. Implement `GitHubRepoSource` (`marketplace/github.rs`) implementing `MarketplaceSource`:
+   - `list_skills` → `https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1`, filter for `*/SKILL.md`
+   - `fetch_preview` → raw.githubusercontent.com fetch
+   - `download` → fetch SKILL.md + assets/, write to library, write `.skill-meta.json` with source info
+2. Implement `SkillsShSource` (`marketplace/skillssh.rs`):
+   - skills.sh has a public API — research and adapt; mostly the same pattern
+   - If skills.sh API turns out to be unstable or undocumented, defer this source to V1.5 and ship V1 with GitHub-only
+3. `list_marketplace_sources()` — return enabled sources from config
+4. `fetch_marketplace(source_id)`, `fetch_skill_preview(source_id, skill_path)`, `download_skill(source_id, skill_path)` — dispatch to the right impl
+5. `import_from_url(url)` — parse URL, shallow clone via `git2`, copy folder + write `.skill-meta.json`
+
+### Frontend
+6. Marketplace screen: source picker (left), skill list (middle), preview pane (right)
+7. "Add to Library" → download + toast + optional "Install to IDEs?" prompt
+8. Library URL import: when search input starts with `https://`, on Enter call `import_from_url`, navigate to new skill on success
+
+**Verify:** Browse Anthropic public repo, add a skill, verify `.skill-meta.json` is correct. Paste a URL into Library search, skill appears.
+
+---
+
+## Phase 6 — Project Workspaces (1 day)
+
+**Goal:** Manage `<project>/.claude/skills/` per registered project.
+
+### Backend
+1. `list_projects()` — return `settings.projects` array
+2. `add_project(path)` / `remove_project(path)` — config writes
+3. `scan_project_skills(project_path)` — look for `.claude/skills/` (or other IDE-specific subdirs based on detected IDE), return skill list
+4. `pull_to_project(skill, project)` — copy library skill into project's local skills folder
+5. `push_to_library(skill, project)` — copy project skill into library, write `.skill-meta.json` with source_type "local"
+
+### Frontend
+6. Projects screen: list of registered projects with skill counts
+7. Project detail: list of project-local skills, push/pull buttons per skill
+8. "Add Project" button → folder picker → register
+
+**Verify:** Add a project that has `.claude/skills/`, see its skills, push one to library.
+
+---
+
+## Phase 7 — Migration + Export + Polish + Packaging (3–4 days)
+
+**Goal:** Shippable installer with no rough edges.
 
 ### Skills-Manager Migration
-1. Implement `check_skills_manager()` — check `%LOCALAPPDATA%\Programs\skills-manager\` (Windows) and `~/.skills-manager/` (macOS/Linux). Return the found path or null.
-2. Implement `import_skills_manager(sm_path: String, library_path: String)` — `walkdir` the SM path for any folder containing a `SKILL.md`; copy each into `{library_path}/`. Return count of imported skills.
-3. On app first launch (config has no `migration_skipped` key and `check_skills_manager()` returns a path): show a one-time banner/modal — "Found Skills-Manager. Import your skills?" → "Import" calls `import_skills_manager` then writes `migration_skipped: true` to config → "Skip" just writes `migration_skipped: true`.
-4. If SM path found but folder structure yields no `SKILL.md` files, show "No skills found. Point us at a folder instead?" with a folder picker fallback.
+1. `check_skills_manager()` — check known SM paths
+2. `import_skills_manager(sm_path, library_path)` — walk for SKILL.md, copy + write `.skill-meta.json`
+3. First-launch banner: "Found Skills-Manager. Import?" → calls migration, sets `migration_skipped: true`
+4. Folder picker fallback if SM structure unreadable
 
-### Export as ZIP
-5. Add `zip = "0.6"` to `Cargo.toml`
-6. Implement `export_library_zip(library_path: String, dest_path: String)` — walk library root with `walkdir`, write all files into a ZIP archive at `dest_path`. Return the final file path.
-7. Wire "Export Library as ZIP" button in Settings: call `dialog::save` to get dest path (default: `~/Downloads/ai-skills-backup-YYYYMMDD.zip`), then call `export_library_zip`, show a success toast with the file path.
+### Export ZIP
+5. `export_library_zip(dest_path)` — walk library, write to ZIP
+6. Settings button → save dialog → call command → success toast
 
 ### Polish
-8. **Error handling:** wrap all Tauri commands in proper `Result<T, String>` returns. Show user-friendly error toasts for common failures (path not found, network error, permission denied, git clone failed).
-9. **Loading states:** add spinners/skeletons on Library, Matrix, and Marketplace while data loads.
-10. **Empty states:** friendly messages when library is empty, no IDEs detected, marketplace source fails to load.
-11. **Zustand store:** lift shared state (config, detected IDEs, library skills) into a global store so screens don't re-fetch unnecessarily.
-12. **App icon:** design or find a simple icon. Add to Tauri config.
-13. **Window size:** set sensible min-width/height in `tauri.conf.json` (~900×600).
+7. Error toasts for every failure path (network, permission, parse, conflict resolution)
+8. Loading states (skeletons on Library, Matrix, Marketplace, Projects)
+9. Empty states (library empty, no IDEs detected, source fails to load, no projects)
+10. Zustand store: lift config, detected IDEs, library skills to global state
+11. App icon
+12. Window min size in `tauri.conf.json` (~1000×700 to fit the 6 screens comfortably)
+13. Settings: "Open log file" link uses `tauri-plugin-opener`
 
 ### Packaging
-14. Build and test installers:
-    - Windows: `cargo tauri build` → `.msi`
-    - macOS: `cargo tauri build` → `.dmg` (requires macOS machine or CI)
-    - Linux: `cargo tauri build` → `.AppImage`
-15. Run through all **16 acceptance criteria** from the spec. Fix anything that fails.
+14. Build installers: `.msi`, `.dmg`, `.AppImage`
+15. Run all 22 acceptance criteria; fix anything that fails
 
 ---
 
 ## Dependency reference
 
 ```toml
-# Cargo.toml additions
+# Cargo.toml
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -195,37 +221,44 @@ reqwest = { version = "0.12", features = ["json"] }
 walkdir = "2"
 dirs = "5"
 zip = "0.6"
-git2 = "0.18"       # for URL import of GitHub repos
-
-# Optional: YAML frontmatter parsing
-gray_matter = "0.2"
+git2 = "0.18"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+gray_matter = "0.2"     # YAML frontmatter parsing
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "1"          # nicer HubError derives
 ```
 
 ```json
-// package.json additions
+// package.json
 "react-router-dom": "^6",
 "zustand": "^5",
 "react-markdown": "^9",
 "@monaco-editor/react": "^4",
-"@tailwindcss/typography": "^0.5"
+"@tailwindcss/typography": "^0.5",
+"lucide-react": "^0.400.0"
 ```
 
 ---
 
-## What to build if you get stuck
+## Stuck? Debug with these patterns
 
-If any phase feels too large, split it: build the Rust command and test it with a hardcoded `invoke()` call in the browser console before building the UI for it. Tauri's `invoke` is callable from DevTools — use this to validate backend logic independently.
+- Test Rust commands in isolation by calling `invoke('command_name', { ... })` from DevTools.
+- Check `hub.log` for command entries — every Tauri command should log entry + exit at minimum.
+- If a command works in DevTools but not from the UI, the bug is in frontend wiring, not Rust.
 
 ---
 
-## Out of scope reminders (do not build these)
+## Out of scope (do not build these in V1)
 
-- No database — if you find yourself reaching for SQLite, stop and ask whether the filesystem already has the answer
-- No CLI — desktop app only
-- No authentication — marketplace sources are public GitHub repos only in V1
-- No symlinks — copy only; symlinks are a V2 option
-- No MCP management — that's a separate app or a V2 feature
-- No auto-update of the app itself — users download new versions manually in V1
+- No SQLite — see V2 notes if scenarios get richer
+- No CLI
+- No symlinks — copy only (V2)
+- No MCP management — separate app or never
+- No auto-update of the hub itself in V1 (see V2 notes)
+- No update detection for skills (V1 writes the metadata; V2 reads it)
+- No diff view (V2 — same metadata foundation)
 
 ---
 
