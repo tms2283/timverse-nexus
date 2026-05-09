@@ -14,7 +14,7 @@ import type {
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 export const readConfig = () => invoke<Config>("read_config");
-export const writeConfig = (config: Config) => invoke<void>("write_config", { config });
+export const writeConfig = (config: Config) => invoke<void>("write_config", { cfg: config });
 
 // ─── IDEs ────────────────────────────────────────────────────────────────────
 export const detectIdes = (
@@ -33,17 +33,23 @@ export const writeSkill = (skillPath: string, content: string) =>
   invoke<void>("write_skill", { skillPath, content });
 
 export const addAsset = (skillPath: string, srcPath: string) =>
-  invoke<void>("add_asset", { skillPath, srcPath });
+  invoke<string>("add_asset", { skillPath, srcPath });
 
 export const validateSkill = (skillPath: string) =>
-  invoke<{ status: string; messages: string[] }>("validate_skill", { skillPath });
+  invoke<{ status: string; messages: string[]; tags: string[] }>("validate_skill", { skillPath });
 
 // ─── Install ─────────────────────────────────────────────────────────────────
-export const getInstallStatus = (libraryPath: string, ideIds: string[]) =>
-  invoke<InstallStatusEntry[]>("get_install_status", { libraryPath, ideIds });
+/** ide_targets is an array of [ide_id, install_path] tuples */
+export const getInstallStatus = (libraryPath: string, ideTargets: [string, string][]) =>
+  invoke<InstallStatusEntry[]>("get_install_status", { libraryPath, ideTargets });
 
-export const installSkill = (skillPath: string, ideInstallPath: string, renameTo?: string) =>
-  invoke<ConflictInfo | null>("install_skill", { skillPath, ideInstallPath, renameTo });
+export const installSkill = (
+  skillPath: string,
+  ideInstallPath: string,
+  renameTo?: string,
+  replace?: boolean,
+) =>
+  invoke<ConflictInfo | null>("install_skill", { skillPath, ideInstallPath, renameTo, replace });
 
 export const enableSkill = (skillName: string, ideInstallPath: string) =>
   invoke<void>("enable_skill", { skillName, ideInstallPath });
@@ -51,6 +57,23 @@ export const enableSkill = (skillName: string, ideInstallPath: string) =>
 export const disableSkill = (skillName: string, ideInstallPath: string) =>
   invoke<void>("disable_skill", { skillName, ideInstallPath });
 
+export interface SyncTask {
+  skill_path: string;
+  skill_name: string;
+  ide_id: string;
+  ide_install_path: string;
+  current_status: "current" | "outdated" | "disabled" | "missing";
+}
+
+/** Returns the list of (skill, IDE) installs needed for the active scenario.
+ *  The frontend iterates and calls installSkill for each, pausing on conflict. */
+export const planSync = (
+  libraryPath: string,
+  scenarioSkills: string[] | null,
+  ideTargets: [string, string][],
+) => invoke<SyncTask[]>("plan_sync", { libraryPath, scenarioSkills, ideTargets });
+
+/** Legacy/no-op kept for command-list compatibility. Use planSync instead. */
 export const syncAll = (scenarioName: string) =>
   invoke<ConflictInfo | null>("sync_all", { scenarioName });
 
@@ -62,7 +85,7 @@ export const fetchSkillPreview = (sourceId: string, skillPath: string) =>
   invoke<string>("fetch_skill_preview", { sourceId, skillPath });
 
 export const downloadSkill = (sourceId: string, skillPath: string) =>
-  invoke<void>("download_skill", { sourceId, skillPath });
+  invoke<string>("download_skill", { sourceId, skillPath });
 
 export const importFromUrl = (url: string) =>
   invoke<string>("import_from_url", { url });
@@ -81,13 +104,20 @@ export const setActiveScenario = (name: string) =>
   invoke<void>("set_active_scenario", { name });
 
 // ─── Projects ────────────────────────────────────────────────────────────────
-export const listProjects = () => invoke<{ name: string; path: string; skill_count: number }[]>("list_projects");
+export interface ProjectDetail {
+  name: string;
+  path: string;
+  registered_at: string;
+  skill_count: number;
+  skills_dir: string | null;
+}
+export const listProjects = () => invoke<ProjectDetail[]>("list_projects");
 export const addProject = (path: string) => invoke<void>("add_project", { path });
 export const removeProject = (path: string) => invoke<void>("remove_project", { path });
 export const pullToProject = (skillPath: string, projectPath: string) =>
-  invoke<void>("pull_to_project", { skillPath, projectPath });
-export const pushToLibrary = (skillPath: string, projectPath: string) =>
-  invoke<void>("push_to_library", { skillPath, projectPath });
+  invoke<string>("pull_to_project", { skillPath, projectPath });
+export const pushToLibrary = (projectSkillPath: string) =>
+  invoke<string>("push_to_library", { projectSkillPath });
 
 // ─── Migration / Export ──────────────────────────────────────────────────────
 export const checkSkillsManager = () => invoke<string | null>("check_skills_manager");

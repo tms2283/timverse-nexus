@@ -32,7 +32,7 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
 | File | Role |
 |---|---|
 | `docs/specs/2026-05-08-ai-ide-hub-spec.md` | **The spec.** Canonical V1 scope. |
-| `docs/plans/2026-05-08-v1-build-plan.md` | **The build plan.** 8 phases, exact commands. |
+| `docs/plans/2026-05-08-v1-build-plan.md` | **The build plan.** 8 phases. |
 | `docs/v2-notes.md` | **V2 roadmap.** Features deferred from V1, with V1 prep status. |
 | `HANDOFF.md` (this file) | Continuity log. Update at end of every session. |
 | `docs/superpowers/specs/archive/2026-05-04-ai-ide-hub-design.ARCHIVED.md` | Old 1700-line spec. Reference only. |
@@ -48,7 +48,8 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
 | 2026-05-08 | Added URL import, conflict modal, ZIP export, Skills-Manager migration |
 | 2026-05-08 | Researched 5 existing skills-manager apps; added scenarios, project workspaces, skills.sh, enable/disable toggle |
 | 2026-05-08 | Added modular foundations (IDE/source traits, HubError, tracing, .skill-meta.json) and split V2 ideas into separate doc |
-| 2026-05-08 | **Phase 0 complete: scaffold compiles clean, all foundations verified** |
+| 2026-05-08 | **Phase 0: scaffold compiles clean, all foundations verified** |
+| 2026-05-08 | **Phases 1–7 backend: all Rust commands fully implemented (skills.sh stubbed pending API)** |
 
 ---
 
@@ -61,39 +62,47 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
     .skill-meta.json         ← source URL, commit hash, validation status
     assets/
 
-{app_config_dir}/config.json      ← {settings, scenarios, marketplace_sources, migration_skipped}
-{app_data_local}/ai-ide-hub/logs/hub.log     ← rotating tracing logs
+{app_config_dir}/config.json         ← {settings, scenarios, marketplace_sources, migration_skipped}
+{app_data_local}/ai-ide-hub/logs/    ← rotating tracing logs
 ```
 
-No SQLite. Filesystem is the registry. Disabled skills live as `{name}.disabled/` (renamed folder).
+Scenarios live in `config.json` as `Record<string, string[] | null>`. `null` means "all skills".
+Disabled skills live as `{name}.disabled/` in IDE install paths.
 
 ---
 
 ## 5. Current State & Next Action
 
-**Phase 0 — DONE ✅**
-- Scaffold compiles clean (`cargo check`: 0 warnings, 0 errors, 1.05s)
-- 6 routes navigable
-- All 32 Tauri commands registered (Phase 1 implemented; Phase 2+ stubs that log + return defaults)
-- Foundation architecture in place: typed `HubError`, `IdeAdapter` list, `MarketplaceSource` trait with async_trait + Box<dyn> dispatch
-- tracing wired to `app_data_local/ai-ide-hub/logs/hub.log`
-- Placeholder icons generated
+**Phase 0 — DONE ✅** scaffold + foundations
+**Phase 1 — DONE ✅** config + IDE detection (full Settings UI shipped)
+**Phase 2 — DONE ✅** library scanner + validator + asset management (Rust complete; UI pending)
+**Phase 3 — DONE ✅** scenarios CRUD (Rust complete; UI pending)
+**Phase 4 — DONE ✅** install matrix + conflict detection + enable/disable (Rust complete; UI pending)
+**Phase 5 — DONE ✅** GitHub marketplace + URL import (Rust complete; UI pending; skills.sh stubbed)
+**Phase 6 — DONE ✅** project workspaces (Rust complete; UI pending)
+**Phase 7 — DONE ✅** Skills-Manager migration + ZIP export (Rust complete; UI pending)
 
-**Phase 1 — IN PROGRESS**
-Backend done in Phase 0. Frontend wiring needed:
-- Settings: theme picker writes to config (not just local state) ← needs persistence
-- Settings: library path folder picker integration
-- Settings: re-scan IDEs button wired
-- Settings: per-IDE override path inputs
-- Settings: marketplace sources add/remove/toggle UI
-- Store refactor: `patchConfig` pattern with optimistic update + rollback
+### Frontend status
 
-### Next action: Continue Phase 1 wiring (frontend)
+- App shell, sidebar, dark mode, routing — ✅
+- Settings screen — ✅ fully wired
+- Library, Matrix, Marketplace, Projects, SkillDetail screens — placeholder stubs in place
 
-Architectural decision points to keep in mind:
-- Single source of truth: `config` in Zustand. Theme reads from `config.settings.theme`, not separate state.
-- Optimistic update pattern: edit → mutate config → write to disk → rollback on error.
-- No save button — every change persists immediately.
+### Next action: wire frontend screens to the backend commands
+
+Order of operations:
+1. **Library + SkillDetail** (Phase 2 frontend): list, search, create, render, edit, asset add
+2. **Matrix** (Phase 4 frontend): table, conflict modal, sync-all loop calling planSync → installSkill per task
+3. **Marketplace** (Phase 5 frontend): source picker, list, preview, download, URL import in Library bar
+4. **Projects** (Phase 6 frontend): add/list/detail/push/pull
+5. **Scenarios** (Phase 3 frontend): scenario picker dropdown in Sidebar; manager modal
+
+Architectural decisions baked in:
+- Single source of truth: `config` in Zustand. Theme reads from `config.settings.theme`.
+- `patchConfig(mutator)`: optimistic in-memory + persist + rollback on failure.
+- `planSync` returns a list; UI iterates calling `installSkill` per item, pausing on conflict.
+- Conflict detection compares skill fingerprints (first 4KB of SKILL.md), not folder names.
+- `.disabled` suffix toggle is the soft-disable mechanism.
 
 ---
 
@@ -109,7 +118,8 @@ V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`.
 
 ```
 Latest first:
-phase 0: scaffold compiles clean, all foundations in place      (Phase 0 done)
+phase 1+2: patchConfig, custom IDEs, full Settings UI, library scanner+validator
+phase 0: scaffold compiles clean, all foundations in place
 spec: add 4 features inspired by existing apps + modular foundations + V2 notes
 spec: add 4 recovered features from archived spec
 reset: replace 1700-line spec with focused one-page spec + build plan
@@ -143,5 +153,5 @@ The cargo binary is at `~/.rustup/toolchains/stable-x86_64-pc-windows-msvc/bin/c
 2. Read `docs/specs/2026-05-08-ai-ide-hub-spec.md`
 3. Skim `docs/v2-notes.md`
 4. Check §5 for current state and next action
-5. Follow the build plan phase by phase
+5. Wire each screen in order, testing one phase at a time
 6. Update §5 and §7 of this file at end of each session

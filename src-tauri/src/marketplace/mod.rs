@@ -1,5 +1,6 @@
 pub mod github;
 pub mod skillssh;
+pub mod url_import;
 
 use std::path::Path;
 use async_trait::async_trait;
