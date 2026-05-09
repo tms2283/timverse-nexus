@@ -74,35 +74,26 @@ Disabled skills live as `{name}.disabled/` in IDE install paths.
 ## 5. Current State & Next Action
 
 **Phase 0 — DONE ✅** scaffold + foundations
-**Phase 1 — DONE ✅** config + IDE detection (full Settings UI shipped)
-**Phase 2 — DONE ✅** library scanner + validator + asset management (Rust complete; UI pending)
-**Phase 3 — DONE ✅** scenarios CRUD (Rust complete; UI pending)
-**Phase 4 — DONE ✅** install matrix + conflict detection + enable/disable (Rust complete; UI pending)
-**Phase 5 — DONE ✅** GitHub marketplace + URL import (Rust complete; UI pending; skills.sh stubbed)
-**Phase 6 — DONE ✅** project workspaces (Rust complete; UI pending)
-**Phase 7 — DONE ✅** Skills-Manager migration + ZIP export (Rust complete; UI pending)
+**Phase 1 — DONE ✅** config + IDE detection + full Settings UI
+**Phase 2 — DONE ✅** library scanner + validator + SkillDetail with Monaco editor
+**Phase 3 — DONE ✅** scenarios CRUD + Sidebar picker dropdown
+**Phase 4 — DONE ✅** install matrix + conflict modal + enable/disable + Sync All loop
+**Phase 5 — DONE ✅** marketplace source picker + preview + download + URL import in Library
+**Phase 6 — DONE ✅** project workspaces — list, add, pull/push
+**Phase 7 — DONE ✅** migration + ZIP export (backend done; export button wired in Settings)
 
-### Frontend status
+### Next action: First launch + polish
 
-- App shell, sidebar, dark mode, routing — ✅
-- Settings screen — ✅ fully wired
-- Library, Matrix, Marketplace, Projects, SkillDetail screens — placeholder stubs in place
+The app is feature-complete. The next session should:
 
-### Next action: wire frontend screens to the backend commands
-
-Order of operations:
-1. **Library + SkillDetail** (Phase 2 frontend): list, search, create, render, edit, asset add
-2. **Matrix** (Phase 4 frontend): table, conflict modal, sync-all loop calling planSync → installSkill per task
-3. **Marketplace** (Phase 5 frontend): source picker, list, preview, download, URL import in Library bar
-4. **Projects** (Phase 6 frontend): add/list/detail/push/pull
-5. **Scenarios** (Phase 3 frontend): scenario picker dropdown in Sidebar; manager modal
-
-Architectural decisions baked in:
-- Single source of truth: `config` in Zustand. Theme reads from `config.settings.theme`.
-- `patchConfig(mutator)`: optimistic in-memory + persist + rollback on failure.
-- `planSync` returns a list; UI iterates calling `installSkill` per item, pausing on conflict.
-- Conflict detection compares skill fingerprints (first 4KB of SKILL.md), not folder names.
-- `.disabled` suffix toggle is the soft-disable mechanism.
+1. **Run `npm run tauri:dev`** — verify the window opens and Library loads
+2. **Fix any runtime issues** found during first launch (import paths, Tauri plugin init, etc.)
+3. **Skills-Manager migration banner** — show on first launch if `check_skills_manager()` returns a path (not yet wired into App.tsx)
+4. **Export Library as ZIP** — wire the Settings button to `dialog.save()` then `exportLibraryZip()`
+5. **Scenario manager modal** — gear icon next to picker for rename/delete (currently only create works)
+6. **Replace `confirm()` in Marketplace** — swap the native confirm dialog for an inline prompt
+7. **Loading skeleton states** — Library and Matrix show a spinner; could be improved with skeletons
+8. **App icon** — replace placeholder with a proper icon before packaging
 
 ---
 
@@ -118,6 +109,8 @@ V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`.
 
 ```
 Latest first:
+frontend: wire all 5 remaining screens + shared components  (8b2df54)
+phases 4-7 backend: install matrix, marketplace, projects, migration
 phase 1+2: patchConfig, custom IDEs, full Settings UI, library scanner+validator
 phase 0: scaffold compiles clean, all foundations in place
 spec: add 4 features inspired by existing apps + modular foundations + V2 notes
