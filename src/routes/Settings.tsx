@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { open as openShell } from "@tauri-apps/plugin-opener";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { Settings as SettingsIcon, Moon, Sun, Monitor, Archive, Plus, Trash2, AlertCircle, FileText } from "lucide-react";
 import { useAppStore } from "../store";
+import { exportLibraryZip, getLogDir } from "../lib/invoke";
+import { showToast } from "../components/Toast";
 import type { Theme } from "../types";
 
 const THEME_OPTIONS: { value: Theme; icon: typeof Sun; label: string }[] = [
@@ -125,9 +127,26 @@ export default function Settings() {
 
   const openLogFolder = () =>
     wrap(async () => {
-      // Cross-platform: app_local_data_dir/ai-ide-hub/logs (computed on Rust side ideally)
-      // For now show a friendly link
-      await openShell("https://docs.tauri.app/reference/javascript/api/namespacepath/#applogdir");
+      const logDir = await getLogDir();
+      try {
+        await openPath(logDir);
+      } catch {
+        // If the dir doesn't exist yet (no logs written), open its parent
+        const parent = logDir.replace(/[\\/]logs[\\/]?$/, "");
+        await openPath(parent);
+      }
+    });
+
+  const exportZip = () =>
+    wrap(async () => {
+      const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const dest = await saveDialog({
+        defaultPath: `ai-skills-backup-${today}.zip`,
+        filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
+      });
+      if (!dest) return; // user cancelled
+      await exportLibraryZip(dest);
+      showToast(`Library exported to ${dest}`, "success");
     });
 
   const isDetected = (id: string) => detectedIdes.find((i) => i.id === id)?.detected ?? false;
@@ -341,10 +360,12 @@ export default function Settings() {
         </Section>
 
         {/* Backup & logs */}
-        <Section title="Backup & Diagnostics" hint="Phase 7 — export_library_zip()">
+        <Section title="Backup & Diagnostics">
           <div className="flex gap-2">
-            <button className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-md
-                               text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+            <button
+              onClick={exportZip}
+              className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-md
+                         text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
               <Archive size={14} />
               Export Library as ZIP
             </button>

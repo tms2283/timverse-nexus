@@ -56,8 +56,9 @@ pub struct ProjectEntry {
 
 impl Default for Config {
     fn default() -> Self {
-        let home = dirs::home_dir()
+        let library_path = dirs::home_dir()
             .unwrap_or_default()
+            .join("ai-skills")
             .to_string_lossy()
             .into_owned();
 
@@ -66,7 +67,7 @@ impl Default for Config {
 
         Config {
             settings: AppSettings {
-                library_path: format!("{home}/ai-skills"),
+                library_path,
                 theme: "system".to_string(),
                 default_scenario: "All Skills".to_string(),
                 ide_overrides: HashMap::new(),

@@ -125,3 +125,4 @@ export const importSkillsManager = (smPath: string) =>
   invoke<number>("import_skills_manager", { smPath });
 export const exportLibraryZip = (destPath: string) =>
   invoke<void>("export_library_zip", { destPath });
+export const getLogDir = () => invoke<string>("get_log_dir");

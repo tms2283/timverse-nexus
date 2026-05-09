@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useAppStore } from "./store";
-import { readConfig, detectIdes } from "./lib/invoke";
+import { readConfig, detectIdes, scanLibrary, checkSkillsManager, importSkillsManager } from "./lib/invoke";
 import Sidebar from "./components/Sidebar";
-import { ToastContainer } from "./components/Toast";
+import { ToastContainer, showToast } from "./components/Toast";
 import Library from "./routes/Library";
 import SkillDetail from "./routes/SkillDetail";
 import Matrix from "./routes/Matrix";
@@ -15,45 +15,57 @@ export default function App() {
   const config = useAppStore((s) => s.config);
   const setConfig = useAppStore((s) => s.setConfig);
   const setDetectedIdes = useAppStore((s) => s.setDetectedIdes);
+  const setLibrarySkills = useAppStore((s) => s.setLibrarySkills);
   const setBootstrapError = useAppStore((s) => s.setBootstrapError);
-  const refreshLibrary = useAppStore((s) => s.refreshLibrary);
+  const patchConfig = useAppStore((s) => s.patchConfig);
 
-  // Bootstrap: load config + detect IDEs once on mount
+  // Bootstrap: load config + detect IDEs + scan library
   useEffect(() => {
     (async () => {
       try {
         const cfg = await readConfig();
         setConfig(cfg);
-        const ides = await detectIdes(
-          cfg.settings.ide_overrides,
-          cfg.settings.custom_ides ?? []
-        );
+
+        // IDE detection and library scan in parallel
+        const [ides, skills] = await Promise.all([
+          detectIdes(cfg.settings.ide_overrides, cfg.settings.custom_ides ?? []),
+          scanLibrary(cfg.settings.library_path),
+        ]);
         setDetectedIdes(ides);
-        // Kick off library scan in background — doesn't block the UI
-        const skills = await import("./lib/invoke").then((m) =>
-          m.scanLibrary(cfg.settings.library_path)
-        );
-        useAppStore.getState().setLibrarySkills(skills);
+        setLibrarySkills(skills);
+
+        // Skills-Manager migration: show once on first launch if SM is found
+        if (!cfg.migration_skipped) {
+          const smPath = await checkSkillsManager();
+          if (smPath) {
+            const yes = confirm(
+              `Found an existing Skills-Manager installation at:\n${smPath}\n\nImport your skills into the library?`
+            );
+            if (yes) {
+              const count = await importSkillsManager(smPath);
+              showToast(`Imported ${count} skill${count !== 1 ? "s" : ""} from Skills-Manager`, "success");
+              // Re-scan library to pick up imported skills
+              const updated = await scanLibrary(cfg.settings.library_path);
+              setLibrarySkills(updated);
+            }
+            // Either way, mark migration as done
+            await patchConfig((c) => { c.migration_skipped = true; });
+          }
+        }
       } catch (err) {
         console.error("bootstrap failed:", err);
         setBootstrapError(String(err));
       }
     })();
-  }, [setConfig, setDetectedIdes, setBootstrapError]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Dark mode: derived directly from config.settings.theme — single source of truth.
+  // Dark mode: derived from config — single source of truth
   const theme = config?.settings.theme ?? "system";
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-      return;
-    }
-    if (theme === "light") {
-      root.classList.remove("dark");
-      return;
-    }
-    // system
+    if (theme === "dark") { root.classList.add("dark"); return; }
+    if (theme === "light") { root.classList.remove("dark"); return; }
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     root.classList.toggle("dark", mq.matches);
     const handler = (e: MediaQueryListEvent) => root.classList.toggle("dark", e.matches);

@@ -482,6 +482,18 @@ fn export_library_zip(dest_path: String) -> Result<(), HubError> {
     migration::export_library_zip(&library, std::path::Path::new(&dest_path))
 }
 
+/// Returns the actual log directory path so the frontend can open it.
+/// Must match what init_tracing() uses.
+#[tauri::command]
+fn get_log_dir() -> Result<String, HubError> {
+    let dir = dirs::data_local_dir()
+        .or_else(dirs::data_dir)
+        .ok_or_else(|| HubError::NotFound("data dir".to_string()))?
+        .join("ai-ide-hub")
+        .join("logs");
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 // ─── App entry point ─────────────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -536,6 +548,7 @@ pub fn run() {
             check_skills_manager,
             import_skills_manager,
             export_library_zip,
+            get_log_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
