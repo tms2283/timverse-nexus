@@ -82,18 +82,17 @@ Disabled skills live as `{name}.disabled/` in IDE install paths.
 **Phase 6 — DONE ✅** project workspaces — list, add, pull/push
 **Phase 7 — DONE ✅** migration + ZIP export (backend done; export button wired in Settings)
 
-### Next action: First launch + polish
+### Next action: Polish (functional core verified working)
 
-The app is feature-complete. The next session should:
+**Verified at 2026-05-09 21:57:** App launched, compiled cleanly, bootstrap completed, 6 IDEs detected (claude-code, claude-desktop, cursor, codex, vscode-copilot, cline), Skills-Manager migration banner fired, 23 skills imported successfully, library scan returned all 23.
 
-1. **Run `npm run tauri:dev`** — verify the window opens and Library loads
-2. **Fix any runtime issues** found during first launch (import paths, Tauri plugin init, etc.)
-3. **Skills-Manager migration banner** — show on first launch if `check_skills_manager()` returns a path (not yet wired into App.tsx)
-4. **Export Library as ZIP** — wire the Settings button to `dialog.save()` then `exportLibraryZip()`
-5. **Scenario manager modal** — gear icon next to picker for rename/delete (currently only create works)
-6. **Replace `confirm()` in Marketplace** — swap the native confirm dialog for an inline prompt
-7. **Loading skeleton states** — Library and Matrix show a spinner; could be improved with skeletons
-8. **App icon** — replace placeholder with a proper icon before packaging
+Remaining items, in priority order:
+
+1. **Replace native `confirm()`/`prompt()` with in-app modals** — 5 places use them and they're jarring (Sidebar new scenario, Library new skill, Marketplace install-now, Projects remove, App migration). Build a single `<Modal>` component with confirm/prompt variants.
+2. **Scenario manager modal** — gear icon next to picker for rename/delete (currently only create works via Sidebar dropdown).
+3. **Loading skeletons** — Library and Matrix show a single spinner; could be skeleton card grids/rows.
+4. **App icon** — replace placeholder before packaging.
+5. **Run all 22 acceptance criteria** from the spec end-to-end.
 
 ---
 
@@ -109,7 +108,9 @@ V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`.
 
 ```
 Latest first:
-frontend: wire all 5 remaining screens + shared components  (8b2df54)
+fix: capabilities + log dir mismatch (Sonnet's quick fixes were wrong)  (5d5d306)
+handoff: all phases complete, next = first launch + polish
+frontend: wire all 5 remaining screens + shared components
 phases 4-7 backend: install matrix, marketplace, projects, migration
 phase 1+2: patchConfig, custom IDEs, full Settings UI, library scanner+validator
 phase 0: scaffold compiles clean, all foundations in place
