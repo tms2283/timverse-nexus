@@ -34,6 +34,8 @@ A lightweight desktop app for managing AI coding skills across multiple IDEs. Si
 | `docs/specs/2026-05-08-ai-ide-hub-spec.md` | **The spec.** Canonical V1 scope. |
 | `docs/plans/2026-05-08-v1-build-plan.md` | **The build plan.** 8 phases. |
 | `docs/v2-notes.md` | **V2 roadmap.** Features deferred from V1, with V1 prep status. |
+| `docs/design-system.md` | **The design system.** Token contracts, primitive APIs, motion/spacing scales. Single source of truth for visual decisions. |
+| `docs/sonnet-polish-tasks.md` | **Polish playbook.** Mechanical, grep-able tasks for Sonnet. |
 | `HANDOFF.md` (this file) | Continuity log. Update at end of every session. |
 | `docs/superpowers/specs/archive/2026-05-04-ai-ide-hub-design.ARCHIVED.md` | Old 1700-line spec. Reference only. |
 
@@ -82,17 +84,27 @@ Disabled skills live as `{name}.disabled/` in IDE install paths.
 **Phase 6 — DONE ✅** project workspaces — list, add, pull/push
 **Phase 7 — DONE ✅** migration + ZIP export (backend done; export button wired in Settings)
 
-### Next action: Polish (functional core verified working)
+### Next action: Sonnet polish pass
 
-**Verified at 2026-05-09 21:57:** App launched, compiled cleanly, bootstrap completed, 6 IDEs detected (claude-code, claude-desktop, cursor, codex, vscode-copilot, cline), Skills-Manager migration banner fired, 23 skills imported successfully, library scan returned all 23.
+The design-system foundation is in place. **Sonnet should follow `docs/sonnet-polish-tasks.md` top-to-bottom.** Each task is mechanical with grep-able acceptance criteria. Estimated total time: 2.5–3 hours.
 
-Remaining items, in priority order:
+What's already in place (don't redo):
+- `tailwind.config.js` — semantic color tokens (bg-app, text-body, border-subtle, accent, status-ok…) with -dark siblings
+- `src/index.css` — motion vars, prefers-reduced-motion, focus-visible defaults
+- `src/components/ui/` — Button, Input, Card, Badge, Skeleton, Dialog, EmptyState (one-import via `./ui`)
+- `src/components/KeyboardHandler.tsx` — ⌘1–4 / ⌘, / `/` shortcuts, mounted in App
+- `src/App.tsx` — DialogHost + KeyboardHandler mounted, route `/library/:skillPath` added (back-compat for `/skill/:path`)
+- Migration `confirm()` already swapped to new `Dialog`
 
-1. **Replace native `confirm()`/`prompt()` with in-app modals** — 5 places use them and they're jarring (Sidebar new scenario, Library new skill, Marketplace install-now, Projects remove, App migration). Build a single `<Modal>` component with confirm/prompt variants.
-2. **Scenario manager modal** — gear icon next to picker for rename/delete (currently only create works via Sidebar dropdown).
-3. **Loading skeletons** — Library and Matrix show a single spinner; could be skeleton card grids/rows.
-4. **App icon** — replace placeholder before packaging.
-5. **Run all 22 acceptance criteria** from the spec end-to-end.
+Sonnet's job (per the playbook):
+- Task 1: Replace remaining 4 native `confirm()`/`prompt()` sites
+- Task 2: Mechanical token migration (raw `bg-white`/`text-gray-*`/etc → semantic) — biggest task, ~60 min
+- Task 3: Migrate inline buttons/inputs/cards/badges/skeletons/empty-states to UI primitives
+- Task 4: Add `data-search-input="true"` to Library + Marketplace search inputs (enables `/` shortcut)
+- Task 5: Detail breadcrumb in SkillDetail + Esc-to-back
+- Task 6: Scenario manager modal (rename/delete — currently only create works)
+- Task 7: Run pre-delivery checklist
+- Task 8: Commit + update this HANDOFF
 
 ---
 
@@ -108,7 +120,9 @@ V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`.
 
 ```
 Latest first:
-fix: capabilities + log dir mismatch (Sonnet's quick fixes were wrong)  (5d5d306)
+design system: tokens + UI primitives + keyboard nav + UI/UX Pro Max install  (b8dcaeb)
+handoff: app verified working at first launch (23 skills imported)
+fix: capabilities + log dir mismatch (Sonnet's quick fixes were wrong)
 handoff: all phases complete, next = first launch + polish
 frontend: wire all 5 remaining screens + shared components
 phases 4-7 backend: install matrix, marketplace, projects, migration
