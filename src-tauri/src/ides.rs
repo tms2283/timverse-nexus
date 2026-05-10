@@ -32,6 +32,14 @@ pub fn all_adapters() -> Vec<IdeAdapter> {
 
     vec![
         IdeAdapter {
+            id: "antigravity",
+            name: "Antigravity",
+            candidate_paths: vec![
+                home.join(".gemini").join("antigravity"),
+            ],
+            skills_subdir: "skills",
+        },
+        IdeAdapter {
             id: "claude-code",
             name: "Claude Code",
             candidate_paths: vec![home.join(".claude")],
