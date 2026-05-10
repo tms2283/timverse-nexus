@@ -31,10 +31,12 @@ export interface CustomIde {
 export interface MarketplaceSourceConfig {
   id: string;
   name: string;
-  type: "github" | "skillssh";
+  type: "github" | "skillsmp" | "skillssh" | "web";
   enabled: boolean;
   repo?: string;
   branch?: string;
+  browse_url?: string;
+  api_key?: string;
 }
 
 export interface ProjectEntry {

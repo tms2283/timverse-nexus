@@ -126,3 +126,7 @@ export const importSkillsManager = (smPath: string) =>
 export const exportLibraryZip = (destPath: string) =>
   invoke<void>("export_library_zip", { destPath });
 export const getLogDir = () => invoke<string>("get_log_dir");
+export const getSourceBrowseUrl = (sourceId: string) =>
+  invoke<string | null>("get_source_browse_url", { sourceId });
+export const getSourceType = (sourceId: string) =>
+  invoke<string>("get_source_type", { sourceId });

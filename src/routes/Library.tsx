@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, Search, Plus, Tag, X, Loader2 } from "lucide-react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { BookOpen, Plus } from "lucide-react";
 import { useAppStore } from "../store";
 import { writeSkill, importFromUrl } from "../lib/invoke";
+import { Button, Input, Card, Badge, SkeletonCard, EmptyState } from "../components/ui";
 import ValidationBadge from "../components/ValidationBadge";
 import { showToast } from "../components/Toast";
+import { prompt as askPrompt } from "../components/ui";
 
 export default function Library() {
   const navigate = useNavigate();
@@ -20,38 +21,29 @@ export default function Library() {
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
 
-  // Refresh library whenever the library path changes
   useEffect(() => {
-    if (config) refreshLibrary();
+    if (config) {
+      setLoading(true);
+      refreshLibrary().finally(() => setLoading(false));
+    }
   }, [config?.settings.library_path]);
 
   const isUrl = query.startsWith("https://") || query.startsWith("http://");
 
-  // All unique tags across all skills
   const allTags = useMemo(() => {
     const set = new Set<string>();
     librarySkills.forEach((s) => s.tags.forEach((t) => set.add(t)));
     return Array.from(set).sort();
   }, [librarySkills]);
 
-  // Filtered skills
   const filtered = useMemo(() => {
     let skills = librarySkills;
-
-    // Filter by scenario (null = all)
-    if (scenarioSkills !== null) {
-      skills = skills.filter((s) => scenarioSkills.includes(s.name));
-    }
-    // Filter by search query
+    if (scenarioSkills !== null) skills = skills.filter((s) => scenarioSkills.includes(s.name));
     if (query && !isUrl) {
       const q = query.toLowerCase();
       skills = skills.filter((s) => s.name.toLowerCase().includes(q));
     }
-    // Filter by tag
-    if (activeTag) {
-      skills = skills.filter((s) => s.tags.includes(activeTag));
-    }
-
+    if (activeTag) skills = skills.filter((s) => s.tags.includes(activeTag));
     return skills;
   }, [librarySkills, scenarioSkills, query, activeTag, isUrl]);
 
@@ -60,11 +52,10 @@ export default function Library() {
     setImporting(true);
     try {
       const dest = await importFromUrl(query.trim());
-      showToast(`Imported skill to ${dest}`, "success");
+      showToast(`Imported skill`, "success");
       setQuery("");
       await refreshLibrary();
-      // Navigate to the new skill
-      navigate(`/skill/${encodeURIComponent(dest)}`);
+      navigate(`/library/${encodeURIComponent(dest)}`);
     } catch (err) {
       showToast(String(err), "error");
     } finally {
@@ -73,26 +64,22 @@ export default function Library() {
   };
 
   const handleNewSkill = async () => {
-    const name = prompt("Skill name (will become the folder name):");
-    if (!name?.trim()) return;
+    const name = await askPrompt({
+      title: "New skill",
+      label: "Name (becomes the folder name)",
+      placeholder: "e.g. code-reviewer",
+      validator: (v) => (!v.trim() ? "Required" : null),
+    });
+    if (!name) return;
     const slug = name.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
     if (!slug) { showToast("Invalid skill name", "error"); return; }
 
     const skillPath = `${config!.settings.library_path}/${slug}`;
-    const blank = `---
-name: ${slug}
-description: ""
-tags: []
----
-
-# ${name.trim()}
-
-> Describe what this skill does and when to use it.
-`;
+    const blank = `---\nname: ${slug}\ndescription: ""\ntags: []\n---\n\n# ${name.trim()}\n\n> Describe what this skill does and when to use it.\n`;
     try {
       await writeSkill(skillPath, blank);
       await refreshLibrary();
-      navigate(`/skill/${encodeURIComponent(skillPath)}`);
+      navigate(`/library/${encodeURIComponent(skillPath)}`);
     } catch (err) {
       showToast(String(err), "error");
     }
@@ -101,77 +88,47 @@ tags: []
   return (
     <div className="flex flex-col h-full">
       {/* Top bar */}
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-        <BookOpen size={18} className="text-gray-400" />
-        <h2 className="text-base font-semibold">Library</h2>
+      <div className="flex items-center gap-3 px-6 py-3 border-b border-border-subtle dark:border-border-subtle-dark">
+        <BookOpen size={18} className="text-text-faint dark:text-text-faint-dark" />
+        <h2 className="text-h2 text-text-strong dark:text-text-strong-dark">Library</h2>
         {activeScenario !== "All Skills" && (
-          <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
-            {activeScenario}
-          </span>
+          <Badge variant="info">{activeScenario}</Badge>
         )}
         <div className="flex-1" />
-        <div className="relative">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && isUrl && handleImportUrl()}
-            placeholder="Search or paste GitHub URL…"
-            className={[
-              "pl-8 pr-3 py-1.5 text-sm border rounded-md w-72",
-              "bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100",
-              "placeholder:text-gray-400 focus:outline-none focus:ring-1",
-              isUrl
-                ? "border-blue-400 focus:ring-blue-500"
-                : "border-gray-200 dark:border-gray-600 focus:ring-blue-500",
-            ].join(" ")}
-          />
-          {query && (
-            <button
-              onClick={() => setQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
-
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && isUrl && handleImportUrl()}
+          leftIcon={<span className="text-[11px] opacity-60">⌕</span>}
+          placeholder="Search or paste GitHub URL…"
+          clearable
+          onClear={() => setQuery("")}
+          className="w-72"
+          data-search-input="true"
+        />
         {isUrl ? (
-          <button
-            onClick={handleImportUrl}
-            disabled={importing}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md
-                       bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white transition-colors"
-          >
-            {importing ? <Loader2 size={14} className="animate-spin" /> : null}
+          <Button variant="primary" size="sm" loading={importing} onClick={handleImportUrl}>
             Import URL
-          </button>
+          </Button>
         ) : (
-          <button
-            onClick={handleNewSkill}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md
-                       bg-blue-600 hover:bg-blue-700 text-white transition-colors"
-          >
-            <Plus size={14} />
+          <Button variant="primary" size="sm" leftIcon={<Plus size={13} />} onClick={handleNewSkill}>
             New Skill
-          </button>
+          </Button>
         )}
       </div>
 
-      {/* Tag filter chips */}
+      {/* Tag chips */}
       {allTags.length > 0 && (
-        <div className="flex items-center gap-1.5 px-6 py-2 border-b border-gray-100 dark:border-gray-800 overflow-x-auto">
-          <Tag size={12} className="text-gray-400 flex-shrink-0" />
+        <div className="flex items-center gap-1.5 px-6 py-2 border-b border-border-subtle dark:border-border-subtle-dark overflow-x-auto">
           {allTags.map((tag) => (
             <button
               key={tag}
               onClick={() => setActiveTag(activeTag === tag ? null : tag)}
               className={[
-                "px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors",
+                "px-2 py-0.5 rounded-full text-tiny font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer",
                 activeTag === tag
-                  ? "bg-blue-600 text-white"
-                  : "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600",
+                  ? "bg-accent text-white"
+                  : "bg-hover dark:bg-hover-dark text-text-muted dark:text-text-muted-dark hover:bg-border-subtle dark:hover:bg-border-subtle-dark",
               ].join(" ")}
             >
               {tag}
@@ -180,69 +137,59 @@ tags: []
         </div>
       )}
 
-      {/* Skill grid or empty state */}
+      {/* Content */}
       {loading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 size={24} className="animate-spin text-gray-400" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 p-6">
+          {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center p-12">
-          <BookOpen size={40} className="text-gray-300 dark:text-gray-600 mb-4" />
-          {librarySkills.length === 0 ? (
-            <>
-              <p className="text-gray-500 dark:text-gray-400 font-medium">Your library is empty</p>
-              <p className="text-sm text-gray-400 dark:text-gray-500 mt-1 max-w-xs">
-                Add skills from the Marketplace, paste a GitHub URL above, or create one from scratch.
-              </p>
-            </>
-          ) : (
-            <p className="text-gray-500 dark:text-gray-400 font-medium">No skills match your filters</p>
-          )}
-        </div>
+        librarySkills.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="Your library is empty"
+            description="Add skills from the Marketplace, paste a GitHub URL above, or create one from scratch."
+            action={{ label: "New Skill", onClick: handleNewSkill }}
+          />
+        ) : (
+          <EmptyState
+            icon={BookOpen}
+            title="No skills match your filters"
+          />
+        )
       ) : (
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {filtered.map((skill) => (
-              <button
+              <Card
                 key={skill.path}
-                onClick={() => navigate(`/skill/${encodeURIComponent(skill.path)}`)}
-                className="text-left p-4 rounded-lg border border-gray-200 dark:border-gray-700
-                           bg-white dark:bg-gray-800/50 hover:bg-gray-50 dark:hover:bg-gray-800
-                           hover:border-blue-300 dark:hover:border-blue-600 transition-all group"
+                interactive
+                onClick={() => navigate(`/library/${encodeURIComponent(skill.path)}`)}
+                className="p-3"
               >
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <span className="font-medium text-sm text-gray-900 dark:text-gray-100 truncate flex-1">
+                  <span className="text-body font-medium text-text-strong dark:text-text-strong-dark truncate flex-1">
                     {skill.name}
                   </span>
                   <ValidationBadge status={skill.validation_status} messages={skill.validation_messages} size="xs" />
                 </div>
-
                 {skill.tags.length > 0 && (
                   <div className="flex flex-wrap gap-1 mb-2">
                     {skill.tags.slice(0, 3).map((t) => (
-                      <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full
-                                               bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">
-                        {t}
-                      </span>
+                      <Badge key={t} variant="neutral">{t}</Badge>
                     ))}
                     {skill.tags.length > 3 && (
-                      <span className="text-[10px] text-gray-400">+{skill.tags.length - 3}</span>
+                      <span className="text-tiny text-text-faint dark:text-text-faint-dark">+{skill.tags.length - 3}</span>
                     )}
                   </div>
                 )}
-
-                <div className="flex items-center gap-3 text-[11px] text-gray-400 dark:text-gray-500">
-                  {skill.has_assets && <span>📎 assets</span>}
-                  {skill.source_type && (
-                    <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700">
-                      {skill.source_type}
-                    </span>
-                  )}
-                  <span className="ml-auto">
+                <div className="flex items-center gap-3 text-tiny text-text-faint dark:text-text-faint-dark">
+                  {skill.has_assets && <span>assets</span>}
+                  {skill.source_type && <Badge variant="neutral">{skill.source_type}</Badge>}
+                  <span className="ml-auto tabular-nums">
                     {new Date(skill.modified_at * 1000).toLocaleDateString()}
                   </span>
                 </div>
-              </button>
+              </Card>
             ))}
           </div>
         </div>

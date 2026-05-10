@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, FileText, Edit2, Save, X, Plus, Download, CheckCircle, AlertCircle, Clock, Ban } from "lucide-react";
+import { FileText, Edit2, Save, X, Plus, Download, CheckCircle, AlertCircle, Clock, Ban, ArrowLeft } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import Editor from "@monaco-editor/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -9,17 +9,20 @@ import { readSkill, writeSkill, addAsset, getInstallStatus, installSkill } from 
 import type { SkillDetail } from "../types";
 import ValidationBadge from "../components/ValidationBadge";
 import ConflictModal from "../components/ConflictModal";
+import { Button } from "../components/ui";
 import { showToast } from "../components/Toast";
 
 const STATUS_ICON = {
-  current:  <CheckCircle size={14} className="text-green-500" />,
-  outdated: <Clock       size={14} className="text-yellow-500" />,
-  disabled: <Ban         size={14} className="text-gray-400" />,
-  missing:  <AlertCircle size={14} className="text-red-400" />,
+  current:  <CheckCircle size={13} className="text-status-ok" />,
+  outdated: <Clock       size={13} className="text-status-warn" />,
+  disabled: <Ban         size={13} className="text-status-disabled" />,
+  missing:  <AlertCircle size={13} className="text-status-error" />,
 };
 
 export default function SkillDetail() {
-  const { skillPath: encodedPath } = useParams<{ skillPath: string }>();
+  // Support both /library/:skillPath and legacy /skill/:skillPath
+  const params = useParams<{ skillPath?: string }>();
+  const encodedPath = params.skillPath;
   const skillPath = encodedPath ? decodeURIComponent(encodedPath) : "";
   const navigate = useNavigate();
 
@@ -38,6 +41,20 @@ export default function SkillDetail() {
 
   const skillName = skillPath.split(/[\\/]/).pop() ?? "";
 
+  // Esc → back to library
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !editing && !conflict) {
+        // Don't fire if a dialog is open
+        if (!document.querySelector('[role="dialog"]')) {
+          navigate("/library");
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [editing, conflict, navigate]);
+
   useEffect(() => {
     if (!skillPath) return;
     setLoading(true);
@@ -47,7 +64,6 @@ export default function SkillDetail() {
       .finally(() => setLoading(false));
   }, [skillPath]);
 
-  // Load install status for each IDE
   useEffect(() => {
     if (detectedIdes.length === 0) return;
     const ideTargets: [string, string][] = detectedIdes.map((ide) => [ide.id, ide.install_path]);
@@ -58,7 +74,7 @@ export default function SkillDetail() {
         entries.filter((e) => e.skill_name === skillName).forEach((e) => { map[e.ide_id] = e.status; });
         setIdeStatuses(map);
       })
-      .catch(() => {}); // non-critical
+      .catch(() => {});
   }, [skillPath, skillName, detectedIdes]);
 
   const save = async () => {
@@ -89,7 +105,7 @@ export default function SkillDetail() {
     }
   };
 
-  const handleInstallToIde = async (ideId: string, installPath: string, replace = false, renameTo?: string) => {
+  const handleInstall = async (ideId: string, installPath: string, replace = false, renameTo?: string) => {
     try {
       const conflictInfo = await installSkill(skillPath, installPath, renameTo, replace);
       if (conflictInfo) {
@@ -105,25 +121,28 @@ export default function SkillDetail() {
 
   const handleInstallAll = async () => {
     for (const ide of detectedIdes) {
-      const status = ideStatuses[ide.id];
-      if (status === "current") continue;
-      await handleInstallToIde(ide.id, ide.install_path);
+      if (ideStatuses[ide.id] === "current") continue;
+      await handleInstall(ide.id, ide.install_path);
     }
   };
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center h-full text-gray-400 text-sm">
-        Loading…
+      <div className="flex flex-col h-full">
+        <BreadcrumbBar skillName="Loading…" onBack={() => navigate("/library")} />
+        <div className="flex-1 flex items-center justify-center text-text-muted dark:text-text-muted-dark text-small">
+          Loading…
+        </div>
       </div>
     );
   }
+
   if (error || !detail) {
     return (
       <div className="flex flex-col h-full">
-        <Header skillName={skillName} onBack={() => navigate(-1)} />
+        <BreadcrumbBar skillName={skillName} onBack={() => navigate("/library")} />
         <div className="flex-1 flex items-center justify-center p-12 text-center">
-          <p className="text-red-500 text-sm">{error ?? "Could not load skill"}</p>
+          <p className="text-status-error text-small">{error ?? "Could not load skill"}</p>
         </div>
       </div>
     );
@@ -137,58 +156,55 @@ export default function SkillDetail() {
           onReplace={() => {
             const ide = detectedIdes.find((i) => i.id === conflict.ideId)!;
             setConflict(null);
-            handleInstallToIde(ide.id, ide.install_path, true);
+            handleInstall(ide.id, ide.install_path, true);
           }}
           onKeep={() => setConflict(null)}
           onRename={(name) => {
             const ide = detectedIdes.find((i) => i.id === conflict.ideId)!;
             setConflict(null);
-            handleInstallToIde(ide.id, ide.install_path, false, name);
+            handleInstall(ide.id, ide.install_path, false, name);
           }}
         />
       )}
 
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-        <button onClick={() => navigate(-1)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
-          <ArrowLeft size={18} />
+      {/* Header with breadcrumb */}
+      <div className="flex items-center gap-3 px-6 py-3 border-b border-border-subtle dark:border-border-subtle-dark">
+        <button
+          onClick={() => navigate("/library")}
+          className="text-text-faint dark:text-text-faint-dark hover:text-text-body dark:hover:text-text-body-dark cursor-pointer transition-colors"
+          title="Back to Library (Esc)"
+        >
+          <ArrowLeft size={16} />
         </button>
-        <FileText size={18} className="text-gray-400" />
-        <h2 className="text-base font-semibold flex-1 truncate">{skillName}</h2>
-        {detail.meta?.source_url && (
-          <a
-            href={detail.meta.source_url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs text-blue-500 hover:underline truncate max-w-[200px]"
-          >
-            {detail.meta.source_url.replace("https://", "")}
-          </a>
-        )}
-        {!editing ? (
+        <nav className="flex items-center gap-1.5 text-small">
           <button
-            onClick={() => setEditing(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-gray-200 dark:border-gray-600 rounded-md
-                       text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+            onClick={() => navigate("/library")}
+            className="text-text-muted dark:text-text-muted-dark hover:text-text-body dark:hover:text-text-body-dark cursor-pointer"
           >
-            <Edit2 size={13} /> Edit
+            Library
           </button>
+          <span className="text-text-faint dark:text-text-faint-dark">/</span>
+          <span className="text-text-strong dark:text-text-strong-dark font-medium">{skillName}</span>
+        </nav>
+        {detail.meta?.source_url && (
+          <span className="text-tiny text-text-faint dark:text-text-faint-dark truncate max-w-[180px]">
+            {detail.meta.source_url.replace("https://", "")}
+          </span>
+        )}
+        <div className="flex-1" />
+        {!editing ? (
+          <Button variant="secondary" size="sm" leftIcon={<Edit2 size={12} />} onClick={() => setEditing(true)}>
+            Edit
+          </Button>
         ) : (
           <div className="flex gap-2">
-            <button
-              onClick={save}
-              disabled={saving}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md
-                         bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
-            >
-              <Save size={13} /> {saving ? "Saving…" : "Save"}
-            </button>
-            <button
-              onClick={() => { setEditing(false); setDraft(detail.markdown); }}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-gray-200 dark:border-gray-600 rounded-md
-                         text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
-            >
-              <X size={13} /> Cancel
-            </button>
+            <Button variant="primary" size="sm" loading={saving} leftIcon={<Save size={12} />} onClick={save}>
+              Save
+            </Button>
+            <Button variant="ghost" size="sm" leftIcon={<X size={12} />}
+              onClick={() => { setEditing(false); setDraft(detail.markdown); }}>
+              Cancel
+            </Button>
           </div>
         )}
       </div>
@@ -213,31 +229,27 @@ export default function SkillDetail() {
         </div>
 
         {/* Right panel */}
-        <div className="w-56 flex-shrink-0 border-l border-gray-200 dark:border-gray-700 overflow-y-auto">
+        <div className="w-52 flex-shrink-0 border-l border-border-subtle dark:border-border-subtle-dark overflow-y-auto">
           {/* IDE install status */}
           {detectedIdes.length > 0 && (
-            <div className="p-4 border-b border-gray-100 dark:border-gray-800">
+            <div className="p-3 border-b border-border-subtle dark:border-border-subtle-dark">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">IDEs</p>
-                <button
-                  onClick={handleInstallAll}
-                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
-                >
+                <p className="text-tiny font-semibold text-text-faint dark:text-text-faint-dark uppercase tracking-wider">IDEs</p>
+                <button onClick={handleInstallAll} className="text-tiny text-accent hover:underline cursor-pointer">
                   Install all
                 </button>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {detectedIdes.map((ide) => {
-                  const st = (ideStatuses[ide.id] ?? "missing") as "current" | "outdated" | "disabled" | "missing";
+                  const st = (ideStatuses[ide.id] ?? "missing") as keyof typeof STATUS_ICON;
                   return (
                     <button
                       key={ide.id}
-                      onClick={() => st !== "current" && handleInstallToIde(ide.id, ide.install_path)}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-xs
-                                 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-left"
+                      onClick={() => st !== "current" && handleInstall(ide.id, ide.install_path)}
+                      className="w-full flex items-center gap-2 px-2 py-1 rounded text-small hover:bg-hover dark:hover:bg-hover-dark transition-colors cursor-pointer text-left"
                     >
                       {STATUS_ICON[st]}
-                      <span className="truncate flex-1 text-gray-700 dark:text-gray-300">{ide.name}</span>
+                      <span className="truncate flex-1 text-text-body dark:text-text-body-dark">{ide.name}</span>
                     </button>
                   );
                 })}
@@ -246,22 +258,22 @@ export default function SkillDetail() {
           )}
 
           {/* Assets */}
-          <div className="p-4">
+          <div className="p-3 border-b border-border-subtle dark:border-border-subtle-dark">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Assets</p>
-              <button onClick={handleAddAsset} className="text-gray-400 hover:text-blue-500">
-                <Plus size={13} />
+              <p className="text-tiny font-semibold text-text-faint dark:text-text-faint-dark uppercase tracking-wider">Assets</p>
+              <button onClick={handleAddAsset} className="text-text-faint dark:text-text-faint-dark hover:text-accent cursor-pointer">
+                <Plus size={12} />
               </button>
             </div>
             {detail.assets.length === 0 ? (
-              <p className="text-xs text-gray-400">No assets</p>
+              <p className="text-tiny text-text-faint dark:text-text-faint-dark">No assets</p>
             ) : (
               <div className="space-y-1">
                 {detail.assets.map((a) => (
-                  <div key={a.path} className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
-                    <Download size={11} className="flex-shrink-0" />
+                  <div key={a.path} className="flex items-center gap-1.5 text-tiny text-text-muted dark:text-text-muted-dark">
+                    <Download size={10} className="flex-shrink-0" />
                     <span className="truncate flex-1">{a.name}</span>
-                    <span className="text-gray-400">{formatBytes(a.size)}</span>
+                    <span className="text-text-faint dark:text-text-faint-dark tabular-nums">{fmt(a.size)}</span>
                   </div>
                 ))}
               </div>
@@ -270,29 +282,13 @@ export default function SkillDetail() {
 
           {/* Source metadata */}
           {detail.meta && (
-            <div className="p-4 border-t border-gray-100 dark:border-gray-800">
-              <p className="text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">Source</p>
-              <dl className="space-y-1 text-xs">
-                <div className="flex gap-1">
-                  <dt className="text-gray-400">type</dt>
-                  <dd className="text-gray-600 dark:text-gray-400 font-mono">{detail.meta.source_type}</dd>
-                </div>
-                {detail.meta.source_ref && (
-                  <div className="flex gap-1">
-                    <dt className="text-gray-400">ref</dt>
-                    <dd className="text-gray-600 dark:text-gray-400 font-mono">{detail.meta.source_ref}</dd>
-                  </div>
-                )}
-                {detail.meta.source_commit && (
-                  <div className="flex gap-1">
-                    <dt className="text-gray-400">commit</dt>
-                    <dd className="text-gray-600 dark:text-gray-400 font-mono truncate">{detail.meta.source_commit.slice(0, 8)}</dd>
-                  </div>
-                )}
-                <div className="flex gap-1">
-                  <dt className="text-gray-400">imported</dt>
-                  <dd className="text-gray-600 dark:text-gray-400">{new Date(detail.meta.imported_at).toLocaleDateString()}</dd>
-                </div>
+            <div className="p-3">
+              <p className="text-tiny font-semibold text-text-faint dark:text-text-faint-dark uppercase tracking-wider mb-2">Source</p>
+              <dl className="space-y-1 text-tiny">
+                <Row label="type" value={detail.meta.source_type} />
+                {detail.meta.source_ref && <Row label="ref" value={detail.meta.source_ref} mono />}
+                {detail.meta.source_commit && <Row label="commit" value={detail.meta.source_commit.slice(0, 8)} mono />}
+                <Row label="imported" value={new Date(detail.meta.imported_at).toLocaleDateString()} />
               </dl>
             </div>
           )}
@@ -302,19 +298,28 @@ export default function SkillDetail() {
   );
 }
 
-function Header({ skillName, onBack }: { skillName: string; onBack: () => void }) {
+function BreadcrumbBar({ skillName, onBack }: { skillName: string; onBack: () => void }) {
   return (
-    <div className="flex items-center gap-3 px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-      <button onClick={onBack} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
-        <ArrowLeft size={18} />
+    <div className="flex items-center gap-3 px-6 py-3 border-b border-border-subtle dark:border-border-subtle-dark">
+      <button onClick={onBack} className="text-text-faint dark:text-text-faint-dark hover:text-text-body dark:hover:text-text-body-dark cursor-pointer">
+        <ArrowLeft size={16} />
       </button>
-      <FileText size={18} className="text-gray-400" />
-      <h2 className="text-base font-semibold">{skillName}</h2>
+      <FileText size={16} className="text-text-faint dark:text-text-faint-dark" />
+      <span className="text-h2 text-text-strong dark:text-text-strong-dark">{skillName}</span>
     </div>
   );
 }
 
-function formatBytes(n: number) {
+function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex gap-1.5">
+      <dt className="text-text-faint dark:text-text-faint-dark w-12 flex-shrink-0">{label}</dt>
+      <dd className={`text-text-muted dark:text-text-muted-dark truncate ${mono ? "font-mono" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+function fmt(n: number) {
   if (n < 1024) return `${n}B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
   return `${(n / 1024 / 1024).toFixed(1)}MB`;

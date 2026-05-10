@@ -482,8 +482,28 @@ fn export_library_zip(dest_path: String) -> Result<(), HubError> {
     migration::export_library_zip(&library, std::path::Path::new(&dest_path))
 }
 
-/// Returns the actual log directory path so the frontend can open it.
-/// Must match what init_tracing() uses.
+/// Returns the browse_url for a web-type marketplace source,
+/// so the frontend can open it in the default browser.
+#[tauri::command]
+#[tracing::instrument]
+fn get_source_browse_url(source_id: String) -> Result<Option<String>, HubError> {
+    let cfg = config::read_config_from_path(&config::config_path()?)?;
+    Ok(cfg.marketplace_sources
+        .iter()
+        .find(|s| s.id == source_id)
+        .and_then(|s| s.browse_url.clone()))
+}
+
+/// Returns the source type for a given source ID.
+#[tauri::command]
+fn get_source_type(source_id: String) -> Result<String, HubError> {
+    let cfg = config::read_config_from_path(&config::config_path()?)?;
+    cfg.marketplace_sources
+        .iter()
+        .find(|s| s.id == source_id)
+        .map(|s| s.source_type.clone())
+        .ok_or_else(|| HubError::NotFound(format!("source: {source_id}")))
+}
 #[tauri::command]
 fn get_log_dir() -> Result<String, HubError> {
     let dir = dirs::data_local_dir()
@@ -549,6 +569,8 @@ pub fn run() {
             import_skills_manager,
             export_library_zip,
             get_log_dir,
+            get_source_browse_url,
+            get_source_type,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

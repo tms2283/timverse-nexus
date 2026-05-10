@@ -43,6 +43,13 @@ pub struct MarketplaceSourceConfig {
     pub enabled: bool,
     pub repo: Option<String>,
     pub branch: Option<String>,
+    /// For "web" type sources: the URL to open in a browser.
+    #[serde(default)]
+    pub browse_url: Option<String>,
+    /// Optional API key (e.g. SkillsMP authenticated tier).
+    /// Never required — anonymous access always works.
+    #[serde(default)]
+    pub api_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,12 +84,54 @@ impl Default for Config {
             scenarios,
             marketplace_sources: vec![
                 MarketplaceSourceConfig {
+                    id: "skillsmp".to_string(),
+                    name: "SkillsMP".to_string(),
+                    source_type: "skillsmp".to_string(),
+                    enabled: true,
+                    repo: None,
+                    branch: None,
+                    browse_url: Some("https://skillsmp.com".to_string()),
+                    api_key: None,
+                },
+                MarketplaceSourceConfig {
+                    id: "skillmarket-live".to_string(),
+                    name: "SkillMarket.live".to_string(),
+                    source_type: "web".to_string(),
+                    enabled: true,
+                    repo: None,
+                    branch: None,
+                    browse_url: Some("https://skillmarket.live".to_string()),
+                    api_key: None,
+                },
+                MarketplaceSourceConfig {
+                    id: "claudemarketplaces".to_string(),
+                    name: "ClaudeMarketplaces.com".to_string(),
+                    source_type: "web".to_string(),
+                    enabled: true,
+                    repo: None,
+                    branch: None,
+                    browse_url: Some("https://claudemarketplaces.com".to_string()),
+                    api_key: None,
+                },
+                MarketplaceSourceConfig {
+                    id: "skillgate".to_string(),
+                    name: "Skillgate".to_string(),
+                    source_type: "web".to_string(),
+                    enabled: true,
+                    repo: None,
+                    branch: None,
+                    browse_url: Some("https://skillgate.io".to_string()),
+                    api_key: None,
+                },
+                MarketplaceSourceConfig {
                     id: "skillssh".to_string(),
                     name: "skills.sh".to_string(),
                     source_type: "skillssh".to_string(),
                     enabled: true,
                     repo: None,
                     branch: None,
+                    browse_url: None,
+                    api_key: None,
                 },
                 MarketplaceSourceConfig {
                     id: "anthropic-public".to_string(),
@@ -91,6 +140,8 @@ impl Default for Config {
                     enabled: true,
                     repo: Some("anthropics/claude-skills".to_string()),
                     branch: Some("main".to_string()),
+                    browse_url: None,
+                    api_key: None,
                 },
             ],
             migration_skipped: false,
