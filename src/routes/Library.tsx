@@ -3,10 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { BookOpen, Plus } from "lucide-react";
 import { useAppStore } from "../store";
 import { writeSkill, importFromUrl } from "../lib/invoke";
+import { tauriErr } from "../lib/tauriErr";
 import { Button, Input, Card, Badge, SkeletonCard, EmptyState } from "../components/ui";
+import { tauriErr } from "../lib/tauriErr";
 import ValidationBadge from "../components/ValidationBadge";
 import { showToast } from "../components/Toast";
 import { prompt as askPrompt } from "../components/ui";
+import { tauriErr } from "../lib/tauriErr";
 
 export default function Library() {
   const navigate = useNavigate();
@@ -57,7 +60,7 @@ export default function Library() {
       await refreshLibrary();
       navigate(`/library/${encodeURIComponent(dest)}`);
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     } finally {
       setImporting(false);
     }
@@ -81,7 +84,7 @@ export default function Library() {
       await refreshLibrary();
       navigate(`/library/${encodeURIComponent(skillPath)}`);
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 

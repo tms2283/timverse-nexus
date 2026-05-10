@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
+
+import { tauriErr } from "./lib/tauriErr";
 import { useNavigate } from "react-router-dom";
 import { LayoutGrid, RefreshCw, CheckCircle, Clock, Ban, AlertCircle, Loader2, Download, HelpCircle } from "lucide-react";
 import { useAppStore } from "../store";
@@ -50,7 +52,7 @@ export default function Matrix() {
         map[e.skill_name][e.ide_id] = e.status as CellStatus;
       });
       setStatuses(map);
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
     finally { setLoading(false); }
   }, [config, detectedIdes, librarySkills]);
 
@@ -74,7 +76,7 @@ export default function Matrix() {
       }
     } catch (err) {
       setCell(skill.name, ide.id, st);
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
@@ -95,7 +97,7 @@ export default function Matrix() {
       }
     } catch (err) {
       setCell(skillName, ide.id, status);
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
@@ -106,7 +108,7 @@ export default function Matrix() {
       const tasks = await planSync(config.settings.library_path, scenarioSkills ?? null, ideTargets);
       await runTasks(tasks);
       showToast("Sync complete", "success");
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
     finally { setSyncing(false); }
   };
 
@@ -115,7 +117,7 @@ export default function Matrix() {
     try {
       const skills = await scanIdeSkills(ide.install_path, config.settings.library_path);
       setImportModal({ ide, skills });
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
   };
 
   const handleImportFromIde = async () => {
@@ -127,7 +129,7 @@ export default function Matrix() {
       await loadStatuses();
       setImportModal(null);
       showToast(`Imported ${count} skill${count !== 1 ? "s" : ""} from ${importModal.ide.name}`, "success");
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
     finally { setImporting(false); }
   };
 

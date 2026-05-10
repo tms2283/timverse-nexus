@@ -2,10 +2,13 @@ import { useState, useEffect } from "react";
 import { FolderGit2, Plus, Upload, Download, Trash2, Loader2, Folder } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { listProjects, addProject, removeProject, pullToProject, pushToLibrary, scanLibrary } from "../lib/invoke";
+import { tauriErr } from "../lib/tauriErr";
 import type { ProjectDetail } from "../lib/invoke";
 import { useAppStore } from "../store";
 import { Button, EmptyState } from "../components/ui";
+import { tauriErr } from "../lib/tauriErr";
 import { confirm as askConfirm } from "../components/ui";
+import { tauriErr } from "../lib/tauriErr";
 import { showToast } from "../components/Toast";
 
 export default function Projects() {
@@ -27,7 +30,7 @@ export default function Projects() {
         if (updated) setSelected(updated);
       }
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     } finally {
       setLoading(false);
     }
@@ -51,7 +54,7 @@ export default function Projects() {
       await addProject(dir);
       await load();
       showToast("Project registered", "success");
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
   };
 
   const handleRemove = async (project: ProjectDetail) => {
@@ -67,7 +70,7 @@ export default function Projects() {
       if (selected?.path === project.path) setSelected(null);
       await load();
       showToast("Project removed", "info");
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
   };
 
   const handlePull = async (skillPath: string) => {
@@ -76,7 +79,7 @@ export default function Projects() {
       const dest = await pullToProject(skillPath, selected.path);
       showToast(`Pulled to project`, "success");
       await load();
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
   };
 
   const handlePush = async (projectSkillPath: string) => {
@@ -84,7 +87,7 @@ export default function Projects() {
       await pushToLibrary(projectSkillPath);
       await refreshLibrary();
       showToast("Pushed to library", "success");
-    } catch (err) { showToast(String(err), "error"); }
+    } catch (err) { showToast(tauriErr(err), "error"); }
   };
 
   return (

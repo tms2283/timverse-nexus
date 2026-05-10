@@ -4,6 +4,7 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { Settings as SettingsIcon, Moon, Sun, Monitor, Archive, Plus, Trash2, AlertCircle, FileText } from "lucide-react";
 import { useAppStore } from "../store";
 import { exportLibraryZip, getLogDir } from "../lib/invoke";
+import { tauriErr } from "../lib/tauriErr";
 import { showToast } from "../components/Toast";
 import type { Theme } from "../types";
 
@@ -59,7 +60,7 @@ export default function Settings() {
       setError(null);
       await fn();
     } catch (err) {
-      setError(String(err));
+      setError(tauriErr(err));
     }
   };
 

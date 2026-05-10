@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+
+import { tauriErr } from "./lib/tauriErr";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useAppStore } from "./store";
 import {
@@ -100,7 +102,7 @@ export default function App() {
         }
       } catch (err) {
         console.error("bootstrap failed:", err);
-        setBootstrapError(String(err));
+        setBootstrapError(tauriErr(err));
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps

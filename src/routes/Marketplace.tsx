@@ -1,57 +1,68 @@
 import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { ShoppingBag, Loader2, Package, Download, ExternalLink, Search, Globe } from "lucide-react";
+import {
+  ShoppingBag, Loader2, Package, Download,
+  ExternalLink, Search, Globe, AlertCircle,
+} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useAppStore } from "../store";
-import { fetchMarketplace, fetchSkillPreview, downloadSkill, getSourceBrowseUrl } from "../lib/invoke";
+import { fetchMarketplace, fetchSkillPreview, downloadSkill } from "../lib/invoke";
 import type { MarketplaceSkill, MarketplaceSourceConfig } from "../types";
 import { Button, Input, EmptyState, confirm as askConfirm } from "../components/ui";
 import { showToast } from "../components/Toast";
+import { tauriErr } from "../lib/tauriErr";
 
-// ─── Source metadata (UI labels / descriptions) ──────────────────────────────
+// ─── Source metadata ──────────────────────────────────────────────────────────
 
-const SOURCE_META: Record<string, { badge: string; desc: string; color: string }> = {
+const SOURCE_META: Record<string, { badge: string; desc: string; badgeCls: string }> = {
   skillsmp: {
     badge: "API",
-    desc: "1.2M+ skills. REST API with keyword search sorted by GitHub stars.",
-    color: "text-accent bg-blue-50 dark:bg-blue-900/20",
+    desc: "REST API — search GitHub-hosted skills sorted by stars.",
+    badgeCls: "text-accent bg-blue-50 dark:bg-blue-900/20",
   },
-  github: {
+  "anthropic-public": {
     badge: "GitHub",
-    desc: "Browse a GitHub repository whose root contains SKILL.md folders.",
-    color: "text-status-ok bg-green-50 dark:bg-green-900/20",
+    desc: "Official Anthropic public skills repository.",
+    badgeCls: "text-status-ok bg-green-50 dark:bg-green-900/20",
   },
   "skillmarket-live": {
     badge: "Web",
-    desc: "100,000+ skills. Browse in your browser, then paste the GitHub URL to install.",
-    color: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
+    desc: "Browse on the website, then paste a GitHub URL in the Library search bar to install.",
+    badgeCls: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
   },
   claudemarketplaces: {
     badge: "Web",
-    desc: "Directory of Claude plugins, skills, and MCP servers. Browse to find, import URL to install.",
-    color: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
+    desc: "Browse on the website, then paste a GitHub URL in the Library search bar to install.",
+    badgeCls: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
   },
   skillgate: {
     badge: "Web",
-    desc: "AI agent security gateway with skills discovery. Browse to find, import URL to install.",
-    color: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
+    desc: "Browse on the website, then paste a GitHub URL in the Library search bar to install.",
+    badgeCls: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
   },
   skillssh: {
-    badge: "skills.sh",
-    desc: "skills.sh marketplace (API integration pending). Browse in browser for now.",
-    color: "text-text-muted bg-hover dark:bg-hover-dark",
+    badge: "Web",
+    desc: "Browse on the website, then paste a GitHub URL in the Library search bar to install.",
+    badgeCls: "text-status-warn bg-amber-50 dark:bg-amber-900/20",
   },
 };
 
 function getSourceMeta(src: MarketplaceSourceConfig) {
-  return SOURCE_META[src.id] ??
-    (src.type === "web"
-      ? { badge: "Web", desc: "Browse in your browser.", color: "text-status-warn bg-amber-50 dark:bg-amber-900/20" }
-      : { badge: src.type, desc: "", color: "text-text-muted bg-hover dark:bg-hover-dark" });
+  return SOURCE_META[src.id] ?? {
+    badge: src.type,
+    desc: "",
+    badgeCls: "text-text-muted bg-hover dark:bg-hover-dark",
+  };
 }
 
-// ─── Component ───────────────────────────────────────────────────────────────
+/** Returns true for sources that should open in browser rather than list skills. */
+function isWebType(src: MarketplaceSourceConfig | undefined): boolean {
+  if (!src) return false;
+  return src.type === "web" || src.type === "skillssh";
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Marketplace() {
   const navigate = useNavigate();
@@ -63,8 +74,6 @@ export default function Marketplace() {
   const [skills, setSkills] = useState<MarketplaceSkill[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
-  const [isWebSource, setIsWebSource] = useState(false);
-  const [webBrowseUrl, setWebBrowseUrl] = useState<string | null>(null);
 
   const [selectedSkill, setSelectedSkill] = useState<MarketplaceSkill | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -73,49 +82,39 @@ export default function Marketplace() {
 
   const searchRef = useRef<HTMLInputElement>(null);
   const sources = (config?.marketplace_sources ?? []).filter((s) => s.enabled);
+  const activeSource = sources.find((s) => s.id === activeSourceId);
 
   const selectSource = async (id: string) => {
+    const src = sources.find((s) => s.id === id);
     setActiveSourceId(id);
     setSelectedSkill(null);
     setPreview(null);
     setSkills([]);
     setListError(null);
     setSearchQuery("");
-    setIsWebSource(false);
-    setWebBrowseUrl(null);
-    setLoadingList(true);
 
+    // Web-type sources never make API calls — just show the open-in-browser UI
+    if (isWebType(src)) return;
+
+    setLoadingList(true);
     try {
       const list = await fetchMarketplace(id);
       setSkills(list);
     } catch (err) {
-      const msg = String(err);
-      // Web sources deliberately return an error with their description
-      if (msg.includes("website") || msg.includes("browser") || msg.includes("API")) {
-        setIsWebSource(true);
-        // Fetch the browse_url from Rust
-        const url = await getSourceBrowseUrl(id).catch(() => null);
-        setWebBrowseUrl(url);
-        setListError(msg);
-      } else {
-        setListError(msg);
-      }
+      setListError(tauriErr(err));
     } finally {
       setLoadingList(false);
     }
   };
 
   const handleSearch = async () => {
-    if (!activeSourceId || !searchQuery.trim()) return;
+    if (!activeSourceId || !searchQuery.trim() || isWebType(activeSource)) return;
     setSkills([]);
     setSelectedSkill(null);
     setPreview(null);
     setLoadingList(true);
     setListError(null);
     try {
-      // For SkillsMP: pass the query via fetch_marketplace with a modified
-      // source id key so the backend picks up the q param — or just re-fetch
-      // the top results (simpler for V1; V2 can add search command).
       const list = await fetchMarketplace(activeSourceId);
       const q = searchQuery.toLowerCase();
       setSkills(list.filter((s) =>
@@ -123,7 +122,7 @@ export default function Marketplace() {
         (s.description ?? "").toLowerCase().includes(q)
       ));
     } catch (err) {
-      setListError(String(err));
+      setListError(tauriErr(err));
     } finally {
       setLoadingList(false);
     }
@@ -137,7 +136,7 @@ export default function Marketplace() {
       const md = await fetchSkillPreview(activeSourceId!, skill.path_in_repo);
       setPreview(md);
     } catch (err) {
-      setPreview(`*Preview unavailable.*\n\n${err}`);
+      setPreview(`*Preview unavailable: ${tauriErr(err)}*`);
     } finally {
       setLoadingPreview(false);
     }
@@ -158,7 +157,7 @@ export default function Marketplace() {
       });
       if (go) navigate("/matrix");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     } finally {
       setDownloading(false);
     }
@@ -168,11 +167,11 @@ export default function Marketplace() {
     try {
       await openUrl(url);
     } catch (err) {
-      showToast(`Could not open browser: ${err}`, "error");
+      showToast(`Could not open browser: ${tauriErr(err)}`, "error");
     }
   };
 
-  const activeSource = sources.find((s) => s.id === activeSourceId);
+  const webUrl = activeSource?.browse_url;
 
   return (
     <div className="flex flex-col h-full">
@@ -182,7 +181,7 @@ export default function Marketplace() {
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Source list */}
+        {/* ── Source list ── */}
         <div className="w-48 flex-shrink-0 border-r border-border-subtle dark:border-border-subtle-dark overflow-y-auto">
           <div className="px-3 py-3">
             <p className="text-tiny font-semibold text-text-faint dark:text-text-faint-dark uppercase tracking-wider mb-2">
@@ -194,22 +193,23 @@ export default function Marketplace() {
               </p>
             ) : sources.map((source) => {
               const meta = getSourceMeta(source);
+              const isActive = activeSourceId === source.id;
               return (
                 <button
                   key={source.id}
                   onClick={() => selectSource(source.id)}
                   className={[
                     "w-full text-left px-2 py-2 rounded-md transition-colors duration-150 cursor-pointer mb-0.5",
-                    activeSourceId === source.id
+                    isActive
                       ? "bg-active dark:bg-active-dark"
                       : "hover:bg-hover dark:hover:bg-hover-dark",
                   ].join(" ")}
                 >
-                  <div className="flex items-center gap-1.5 mb-0.5">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-body font-medium text-text-body dark:text-text-body-dark truncate flex-1">
                       {source.name}
                     </span>
-                    <span className={`text-tiny px-1 py-px rounded ${meta.color} font-medium`}>
+                    <span className={`text-tiny px-1 py-px rounded font-medium flex-shrink-0 ${meta.badgeCls}`}>
                       {meta.badge}
                     </span>
                   </div>
@@ -219,9 +219,9 @@ export default function Marketplace() {
           </div>
         </div>
 
-        {/* Middle: skill list or web prompt */}
+        {/* ── Middle: skill list / web prompt / error ── */}
         <div className="w-56 flex-shrink-0 border-r border-border-subtle dark:border-border-subtle-dark flex flex-col overflow-hidden">
-          {/* Search bar (only for API sources) */}
+          {/* Search (API sources only) */}
           {activeSourceId && activeSource?.type === "skillsmp" && (
             <div className="p-2 border-b border-border-subtle dark:border-border-subtle-dark">
               <Input
@@ -241,40 +241,60 @@ export default function Marketplace() {
 
           <div className="flex-1 overflow-y-auto">
             {!activeSourceId ? (
-              <div className="flex items-center justify-center h-full p-6 text-center">
-                <p className="text-small text-text-muted dark:text-text-muted-dark">Select a source</p>
+              <div className="flex items-center justify-center h-full p-4">
+                <p className="text-small text-text-muted dark:text-text-muted-dark text-center">Select a source</p>
               </div>
-            ) : loadingList ? (
-              <div className="flex items-center justify-center h-full">
-                <Loader2 size={18} className="animate-spin text-text-faint dark:text-text-faint-dark" />
-              </div>
-            ) : isWebSource ? (
-              /* Web source — open-in-browser prompt */
+
+            ) : isWebType(activeSource) ? (
+              /* Web source — open in browser */
               <div className="flex flex-col items-center justify-center h-full p-4 text-center gap-3">
                 <Globe size={28} className="text-text-faint dark:text-text-faint-dark" />
                 <p className="text-small text-text-muted dark:text-text-muted-dark leading-relaxed">
-                  {listError}
+                  {getSourceMeta(activeSource!).desc}
                 </p>
-                {webBrowseUrl && (
+                {webUrl && (
                   <Button
                     variant="primary"
                     size="sm"
                     leftIcon={<ExternalLink size={12} />}
-                    onClick={() => openInBrowser(webBrowseUrl)}
+                    onClick={() => openInBrowser(webUrl)}
                   >
-                    Browse in Browser
+                    Open {activeSource!.name}
                   </Button>
                 )}
-                <p className="text-tiny text-text-faint dark:text-text-faint-dark">
-                  Then paste the GitHub URL in the Library search bar to install.
+                <p className="text-tiny text-text-faint dark:text-text-faint-dark leading-relaxed">
+                  Find a skill, copy its GitHub URL, then paste it in the{" "}
+                  <button
+                    onClick={() => navigate("/library")}
+                    className="text-accent hover:underline cursor-pointer"
+                  >
+                    Library
+                  </button>{" "}
+                  search bar.
                 </p>
               </div>
+
+            ) : loadingList ? (
+              <div className="flex items-center justify-center h-full">
+                <Loader2 size={18} className="animate-spin text-text-faint dark:text-text-faint-dark" />
+              </div>
+
             ) : listError ? (
-              <div className="p-4 text-small text-status-error">{listError}</div>
+              <div className="p-4 flex flex-col gap-3">
+                <div className="flex items-start gap-2 text-small text-status-error">
+                  <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+                  <span>{listError}</span>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => selectSource(activeSourceId!)}>
+                  Retry
+                </Button>
+              </div>
+
             ) : skills.length === 0 ? (
               <div className="p-4 text-small text-text-muted dark:text-text-muted-dark">
                 No skills found.
               </div>
+
             ) : (
               <div className="py-1">
                 {skills.map((skill) => (
@@ -311,28 +331,48 @@ export default function Marketplace() {
           </div>
         </div>
 
-        {/* Preview pane */}
+        {/* ── Preview pane ── */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {!activeSourceId ? (
-            <EmptyState
-              icon={ShoppingBag}
-              title="Select a source to browse skills"
-            />
-          ) : !selectedSkill && !isWebSource ? (
-            <div className="flex-1 flex items-center justify-center p-12 text-center">
-              {loadingList ? null : (
-                <p className="text-small text-text-muted dark:text-text-muted-dark">
-                  {skills.length > 0 ? "Select a skill to preview" : ""}
+            <EmptyState icon={ShoppingBag} title="Select a source to browse skills" />
+
+          ) : isWebType(activeSource) ? (
+            /* Web source: show a helpful description in the preview pane too */
+            <div className="flex-1 flex flex-col items-center justify-center p-12 text-center gap-4">
+              <Globe size={40} className="text-text-faint dark:text-text-faint-dark" />
+              <div>
+                <p className="text-h2 text-text-strong dark:text-text-strong-dark mb-2">
+                  {activeSource?.name}
                 </p>
+                <p className="text-small text-text-muted dark:text-text-muted-dark max-w-sm leading-relaxed">
+                  This is a web-based marketplace. Browse it in your browser to discover skills,
+                  then copy a skill's GitHub URL and paste it into the Library search bar to install it directly.
+                </p>
+              </div>
+              {webUrl && (
+                <Button
+                  variant="primary"
+                  leftIcon={<ExternalLink size={14} />}
+                  onClick={() => openInBrowser(webUrl)}
+                >
+                  Open {activeSource?.name} in Browser
+                </Button>
               )}
             </div>
-          ) : selectedSkill ? (
+
+          ) : !selectedSkill ? (
+            <div className="flex-1 flex items-center justify-center">
+              <p className="text-small text-text-muted dark:text-text-muted-dark">
+                {skills.length > 0 ? "Select a skill to preview" : ""}
+              </p>
+            </div>
+
+          ) : (
             <>
               <div className="flex items-center gap-3 px-5 py-3 border-b border-border-subtle dark:border-border-subtle-dark">
                 <span className="text-h3 text-text-strong dark:text-text-strong-dark flex-1 truncate">
                   {selectedSkill.name}
                 </span>
-                {/* If it's a GitHub URL in path_in_repo, show a link */}
                 {selectedSkill.path_in_repo.startsWith("https://") && (
                   <button
                     onClick={() => openInBrowser(selectedSkill.path_in_repo)}
@@ -364,24 +404,13 @@ export default function Marketplace() {
                 )}
               </div>
             </>
-          ) : null}
+          )}
 
           {/* Source description footer */}
-          {activeSourceId && activeSource && (
+          {activeSourceId && activeSource && !isWebType(activeSource) && (
             <div className="px-5 py-2 border-t border-border-subtle dark:border-border-subtle-dark">
               <p className="text-small text-text-faint dark:text-text-faint-dark">
                 {getSourceMeta(activeSource).desc}
-                {activeSource.browse_url && (
-                  <>
-                    {" "}
-                    <button
-                      onClick={() => openInBrowser(activeSource.browse_url!)}
-                      className="text-accent hover:underline cursor-pointer"
-                    >
-                      Open website
-                    </button>
-                  </>
-                )}
               </p>
             </div>
           )}

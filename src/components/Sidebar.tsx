@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from "react";
+
+import { tauriErr } from "../lib/tauriErr";
 import { NavLink } from "react-router-dom";
 import {
   BookOpen, LayoutGrid, ShoppingBag, FolderGit2, Settings,
@@ -55,7 +57,7 @@ export default function Sidebar() {
       await setActiveScenario(name);
       await patchConfig((cfg) => { cfg.settings.default_scenario = name; });
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
@@ -72,7 +74,7 @@ export default function Sidebar() {
       await loadScenarios();
       await selectScenario(name);
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
@@ -92,7 +94,7 @@ export default function Sidebar() {
       }
       showToast("Renamed", "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
@@ -112,7 +114,7 @@ export default function Sidebar() {
       }
       showToast("Scenario deleted", "info");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 

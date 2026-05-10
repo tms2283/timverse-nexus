@@ -6,10 +6,12 @@ import Editor from "@monaco-editor/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useAppStore } from "../store";
 import { readSkill, writeSkill, addAsset, getInstallStatus, installSkill } from "../lib/invoke";
+import { tauriErr } from "../lib/tauriErr";
 import type { SkillDetail } from "../types";
 import ValidationBadge from "../components/ValidationBadge";
 import ConflictModal from "../components/ConflictModal";
 import { Button } from "../components/ui";
+import { tauriErr } from "../lib/tauriErr";
 import { showToast } from "../components/Toast";
 
 const STATUS_ICON = {
@@ -86,7 +88,7 @@ export default function SkillDetail() {
       await refreshLibrary();
       showToast("Saved", "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     } finally {
       setSaving(false);
     }
@@ -101,7 +103,7 @@ export default function SkillDetail() {
       setDetail(updated);
       showToast("Asset added", "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
@@ -115,7 +117,7 @@ export default function SkillDetail() {
       setIdeStatuses((prev) => ({ ...prev, [ideId]: "current" }));
       showToast(`Installed to ${detectedIdes.find((i) => i.id === ideId)?.name ?? ideId}`, "success");
     } catch (err) {
-      showToast(String(err), "error");
+      showToast(tauriErr(err), "error");
     }
   };
 
