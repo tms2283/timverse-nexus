@@ -12,6 +12,7 @@ import Matrix from "./routes/Matrix";
 import Marketplace from "./routes/Marketplace";
 import Projects from "./routes/Projects";
 import Settings from "./routes/Settings";
+import Help from "./routes/Help";
 
 export default function App() {
   const config = useAppStore((s) => s.config);
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="/marketplace" element={<Marketplace />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/help" element={<Help />} />
           </Routes>
         </main>
         <ToastContainer />

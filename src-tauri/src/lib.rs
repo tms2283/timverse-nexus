@@ -482,6 +482,122 @@ fn export_library_zip(dest_path: String) -> Result<(), HubError> {
     migration::export_library_zip(&library, std::path::Path::new(&dest_path))
 }
 
+/// Scan an IDE's install directory and return skill names NOT yet in the library.
+#[tauri::command]
+#[tracing::instrument]
+fn scan_ide_skills(
+    ide_install_path: String,
+    library_path: String,
+) -> Result<Vec<String>, HubError> {
+    use std::path::Path;
+    let ide_root = Path::new(&ide_install_path);
+    let lib_root = Path::new(&library_path);
+
+    if !ide_root.exists() {
+        return Ok(vec![]);
+    }
+
+    let in_library: std::collections::HashSet<String> = if lib_root.exists() {
+        std::fs::read_dir(lib_root)?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+
+    let not_in_library: Vec<String> = std::fs::read_dir(ide_root)?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let p = e.path();
+            p.is_dir() && p.join("SKILL.md").exists()
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('.') && !in_library.contains(name))
+        .collect();
+
+    tracing::info!(
+        ide = %ide_install_path,
+        found = not_in_library.len(),
+        "scan_ide_skills: skills not yet in library"
+    );
+    Ok(not_in_library)
+}
+
+/// Copy skills from an IDE's install directory into the library.
+/// skill_names: specific names to import; empty = all not yet in library.
+/// Returns count of skills imported.
+#[tauri::command]
+#[tracing::instrument]
+fn import_from_ide(
+    ide_install_path: String,
+    library_path: String,
+    skill_names: Vec<String>,
+) -> Result<u32, HubError> {
+    use std::path::Path;
+    use crate::library::SkillSourceMeta;
+
+    let ide_root = Path::new(&ide_install_path);
+    let lib_root = Path::new(&library_path);
+
+    if !ide_root.exists() {
+        return Err(HubError::NotFound(format!(
+            "IDE install path not found: {ide_install_path}"
+        )));
+    }
+    std::fs::create_dir_all(lib_root)?;
+
+    let targets: Vec<String> = if skill_names.is_empty() {
+        std::fs::read_dir(ide_root)?
+            .filter_map(|e| e.ok())
+            .filter(|e| { let p = e.path(); p.is_dir() && p.join("SKILL.md").exists() })
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.starts_with('.') && !lib_root.join(n).exists())
+            .collect()
+    } else {
+        skill_names
+    };
+
+    let mut imported: u32 = 0;
+    for name in &targets {
+        let src = ide_root.join(name);
+        let dest = lib_root.join(name);
+        if !src.join("SKILL.md").exists() || dest.exists() { continue; }
+
+        std::fs::create_dir_all(&dest)?;
+        for entry in walkdir::WalkDir::new(&src).min_depth(1) {
+            let entry = entry.map_err(|e| HubError::Io(e.to_string()))?;
+            let rel = entry.path().strip_prefix(&src)
+                .map_err(|e| HubError::Other(e.to_string()))?;
+            let target = dest.join(rel);
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(&target)?;
+            } else if entry.file_type().is_file() {
+                if let Some(p) = target.parent() { std::fs::create_dir_all(p)?; }
+                std::fs::copy(entry.path(), &target)?;
+            }
+        }
+
+        let meta = SkillSourceMeta {
+            source_type: "ide-import".to_string(),
+            source_url: Some(src.to_string_lossy().into_owned()),
+            source_ref: None,
+            source_commit: None,
+            imported_at: chrono::Utc::now().to_rfc3339(),
+            validation_status: "ok".to_string(),
+            validation_messages: vec![],
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&meta) {
+            let _ = std::fs::write(dest.join(".skill-meta.json"), json);
+        }
+        imported += 1;
+    }
+
+    tracing::info!(imported, "import_from_ide complete");
+    Ok(imported)
+}
+
 /// Returns the browse_url for a web-type marketplace source,
 /// so the frontend can open it in the default browser.
 #[tauri::command]
@@ -571,6 +687,8 @@ pub fn run() {
             get_log_dir,
             get_source_browse_url,
             get_source_type,
+            scan_ide_skills,
+            import_from_ide,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

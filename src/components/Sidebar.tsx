@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import {
   BookOpen, LayoutGrid, ShoppingBag, FolderGit2, Settings,
-  ChevronDown, Plus, Check, Pencil, Trash2, X,
+  ChevronDown, Plus, Check, Pencil, Trash2, X, HelpCircle,
 } from "lucide-react";
 import { useAppStore } from "../store";
 import {
@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { to: "/marketplace", icon: ShoppingBag, label: "Marketplace" },
   { to: "/projects",    icon: FolderGit2,  label: "Projects"    },
   { to: "/settings",    icon: Settings,    label: "Settings"    },
+  { to: "/help",        icon: HelpCircle,  label: "Help"        },
 ];
 
 export default function Sidebar() {

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { LayoutGrid, RefreshCw, CheckCircle, Clock, Ban, AlertCircle, Loader2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { LayoutGrid, RefreshCw, CheckCircle, Clock, Ban, AlertCircle, Loader2, Download, HelpCircle } from "lucide-react";
 import { useAppStore } from "../store";
-import { getInstallStatus, planSync, installSkill, enableSkill, disableSkill } from "../lib/invoke";
+import { getInstallStatus, planSync, installSkill, enableSkill, disableSkill, scanIdeSkills, importFromIde } from "../lib/invoke";
 import type { InstallStatusEntry, ConflictInfo, DetectedIde } from "../types";
 import type { SyncTask } from "../lib/invoke";
 import ConflictModal from "../components/ConflictModal";
@@ -19,9 +20,11 @@ const CELL: Record<CellStatus, { icon: React.ReactNode; label: string; cls: stri
 };
 
 export default function Matrix() {
+  const navigate = useNavigate();
   const config = useAppStore((s) => s.config);
   const detectedIdes = useAppStore((s) => s.detectedIdes);
   const librarySkills = useAppStore((s) => s.librarySkills);
+  const refreshLibrary = useAppStore((s) => s.refreshLibrary);
   const scenarioSkills = useAppStore((s) => s.scenarioSkills());
   const activeScenario = useAppStore((s) => s.activeScenario());
 
@@ -30,6 +33,8 @@ export default function Matrix() {
   const [syncing, setSyncing] = useState(false);
   const [conflict, setConflict] = useState<{ info: ConflictInfo; remaining: SyncTask[] } | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number; skillName: string; skillPath: string; ide: DetectedIde; status: CellStatus } | null>(null);
+  const [importModal, setImportModal] = useState<{ ide: DetectedIde; skills: string[] } | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const visible = scenarioSkills ? librarySkills.filter((s) => scenarioSkills.includes(s.name)) : librarySkills;
   const ideTargets: [string, string][] = detectedIdes.map((i) => [i.id, i.install_path]);
@@ -105,6 +110,27 @@ export default function Matrix() {
     finally { setSyncing(false); }
   };
 
+  const openImportModal = async (ide: DetectedIde) => {
+    if (!config) return;
+    try {
+      const skills = await scanIdeSkills(ide.install_path, config.settings.library_path);
+      setImportModal({ ide, skills });
+    } catch (err) { showToast(String(err), "error"); }
+  };
+
+  const handleImportFromIde = async () => {
+    if (!importModal || !config) return;
+    setImporting(true);
+    try {
+      const count = await importFromIde(importModal.ide.install_path, config.settings.library_path, []);
+      await refreshLibrary();
+      await loadStatuses();
+      setImportModal(null);
+      showToast(`Imported ${count} skill${count !== 1 ? "s" : ""} from ${importModal.ide.name}`, "success");
+    } catch (err) { showToast(String(err), "error"); }
+    finally { setImporting(false); }
+  };
+
   const runTasks = async (tasks: SyncTask[], replace = false, renameTo?: string) => {
     for (let i = 0; i < tasks.length; i++) {
       const task = tasks[i];
@@ -149,6 +175,41 @@ export default function Matrix() {
         />
       )}
 
+      {/* Import from IDE modal */}
+      {importModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-surface dark:bg-surface-dark rounded-lg shadow-xl border border-border-subtle dark:border-border-subtle-dark p-5 w-full max-w-sm mx-4">
+            <h3 className="text-h2 text-text-strong dark:text-text-strong-dark mb-1">
+              Import from {importModal.ide.name}
+            </h3>
+            <p className="text-small text-text-muted dark:text-text-muted-dark mb-4">
+              These skills are in <code className="font-mono">{importModal.ide.install_path}</code> but not yet in your Library.
+            </p>
+            {importModal.skills.length === 0 ? (
+              <p className="text-body text-text-muted dark:text-text-muted-dark mb-4">
+                ✓ All skills in this IDE are already in your Library.
+              </p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto rounded-md border border-border-subtle dark:border-border-subtle-dark mb-4">
+                {importModal.skills.map((name) => (
+                  <div key={name} className="px-3 py-1.5 text-small text-text-body dark:text-text-body-dark font-mono border-b border-border-subtle dark:border-border-subtle-dark last:border-0">
+                    {name}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2 justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setImportModal(null)}>Cancel</Button>
+              {importModal.skills.length > 0 && (
+                <Button variant="primary" size="sm" loading={importing} onClick={handleImportFromIde}>
+                  Import {importModal.skills.length} skill{importModal.skills.length !== 1 ? "s" : ""}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {ctx && (
         <div className="fixed z-40 bg-surface dark:bg-surface-dark border border-border-default dark:border-border-default-dark rounded-lg shadow-lg py-1 min-w-[140px]"
           style={{ top: ctx.y, left: ctx.x }} onClick={(e) => e.stopPropagation()}>
@@ -180,13 +241,32 @@ export default function Matrix() {
         <EmptyState icon={LayoutGrid} title="No skills in library" description="Add skills from the Marketplace or create one." />
       ) : (
         <div className="flex-1 overflow-auto">
+          {/* Explainer banner */}
+          <div className="px-6 py-2.5 bg-blue-50 dark:bg-blue-900/20 border-b border-border-subtle dark:border-border-subtle-dark flex items-center gap-2 text-small text-text-muted dark:text-text-muted-dark">
+            <AlertCircle size={13} className="text-accent flex-shrink-0" />
+            <span>
+              <strong className="text-text-body dark:text-text-body-dark">Missing</strong> means the skill is in your Library but not yet installed to that IDE. Click a cell or <strong>Sync All</strong> to install.
+              {" "}Skills already in an IDE but not in your Library? Click the <Download size={11} className="inline" /> icon in the column header to import them.
+              {" "}<button onClick={() => navigate("/help")} className="text-accent hover:underline cursor-pointer">Learn more</button>
+            </span>
+          </div>
+
           <table className="w-full text-small border-collapse">
             <thead className="sticky top-0 bg-app dark:bg-app-dark z-10">
               <tr>
                 <th className="text-left px-4 py-2.5 text-text-faint dark:text-text-faint-dark font-semibold border-b border-border-subtle dark:border-border-subtle-dark min-w-[160px]">Skill</th>
                 {detectedIdes.map((ide) => (
                   <th key={ide.id} className="px-3 py-2.5 text-text-faint dark:text-text-faint-dark font-semibold border-b border-border-subtle dark:border-border-subtle-dark text-center whitespace-nowrap">
-                    {ide.name}
+                    <div className="flex items-center justify-center gap-1">
+                      <span>{ide.name}</span>
+                      <button
+                        onClick={() => openImportModal(ide)}
+                        title={`Import skills from ${ide.name} into Library`}
+                        className="text-text-faint dark:text-text-faint-dark hover:text-accent cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
+                      >
+                        <Download size={11} />
+                      </button>
+                    </div>
                   </th>
                 ))}
               </tr>
