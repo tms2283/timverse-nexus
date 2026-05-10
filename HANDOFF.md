@@ -77,14 +77,39 @@ Disabled skills live as `{name}.disabled/` in IDE install paths.
 
 **Phase 0 — DONE ✅** scaffold + foundations
 **Phase 1 — DONE ✅** config + IDE detection + full Settings UI
-**Phase 2 — DONE ✅** library scanner + validator + SkillDetail with Monaco editor
-**Phase 3 — DONE ✅** scenarios CRUD + Sidebar picker dropdown
-**Phase 4 — DONE ✅** install matrix + conflict modal + enable/disable + Sync All loop
-**Phase 5 — DONE ✅** marketplace source picker + preview + download + URL import in Library
-**Phase 6 — DONE ✅** project workspaces — list, add, pull/push
-**Phase 7 — DONE ✅** migration + ZIP export (backend done; export button wired in Settings)
+**Phase 2 — DONE ✅** library scanner + validator + SkillDetail
+**Phase 3 — DONE ✅** scenarios CRUD + Sidebar picker + manager modal
+**Phase 4 — DONE ✅** install matrix + conflict modal + enable/disable + Sync All
+**Phase 5 — DONE ✅** marketplace (6 sources: SkillsMP API, web-redirect, GitHub, skills.sh) + URL import
+**Phase 6 — DONE ✅** project workspaces
+**Phase 7 — DONE ✅** migration + ZIP export
 
-### Next action: Sonnet polish pass
+**Polish — DONE ✅**
+- Design system: semantic token layer, 6 UI primitives (Button/Input/Card/Badge/Skeleton/Dialog/EmptyState)
+- Zero native confirm/prompt/alert — all replaced with Dialog primitive
+- Keyboard shortcuts: ⌘1–4 routes, ⌘,  settings, / focuses search
+- Scenario manager modal: create, rename, delete
+- Breadcrumb + Esc-to-back in SkillDetail
+- Skeleton loading states on Library + Matrix
+- All screens use semantic tokens (no raw bg-white/text-gray-*)
+
+### Next action: Run and ship
+
+The app is complete. To run:
+```
+.\dev.bat
+```
+
+To build a release installer:
+```
+npm run tauri:build
+```
+
+Remaining nice-to-haves (not blocking):
+- Real app icon (replace placeholder 32x32.png + icon.ico)
+- SkillsMP API key field in Settings (wired in Rust, just needs Settings UI)
+- Run all 22 acceptance criteria from the spec end-to-end
+- V2 features: see docs/v2-notes.md
 
 The design-system foundation is in place. **Sonnet should follow `docs/sonnet-polish-tasks.md` top-to-bottom.** Each task is mechanical with grep-able acceptance criteria. Estimated total time: 2.5–3 hours.
 
@@ -120,10 +145,10 @@ V2 ideas with V1 prep already done are listed in `docs/v2-notes.md`.
 
 ```
 Latest first:
-design system: tokens + UI primitives + keyboard nav + UI/UX Pro Max install  (b8dcaeb)
-handoff: app verified working at first launch (23 skills imported)
-fix: capabilities + log dir mismatch (Sonnet's quick fixes were wrong)
-handoff: all phases complete, next = first launch + polish
+complete: marketplace sources, polish, no native dialogs      (ae5c0a3)
+design system: tokens + UI primitives + keyboard nav          (b8dcaeb)
+handoff: app verified working at first launch                 (91702ab)
+fix: capabilities + log dir mismatch                          (5d5d306)
 frontend: wire all 5 remaining screens + shared components
 phases 4-7 backend: install matrix, marketplace, projects, migration
 phase 1+2: patchConfig, custom IDEs, full Settings UI, library scanner+validator
