@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 
-import { tauriErr } from "./lib/tauriErr";
+import { tauriErr } from "../lib/tauriErr";
 import { useNavigate } from "react-router-dom";
 import { LayoutGrid, RefreshCw, CheckCircle, Clock, Ban, AlertCircle, Loader2, Download, HelpCircle } from "lucide-react";
 import { useAppStore } from "../store";
