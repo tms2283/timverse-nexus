@@ -33,3 +33,7 @@ src-tauri/WixTools
 .env
 .env.local
 .env.*.local
+
+# Python (UI/UX Pro Max skill scripts)
+__pycache__/
+*.pyc

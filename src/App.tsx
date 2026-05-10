@@ -4,6 +4,8 @@ import { useAppStore } from "./store";
 import { readConfig, detectIdes, scanLibrary, checkSkillsManager, importSkillsManager } from "./lib/invoke";
 import Sidebar from "./components/Sidebar";
 import { ToastContainer, showToast } from "./components/Toast";
+import { KeyboardHandler } from "./components/KeyboardHandler";
+import { DialogHost, confirm } from "./components/ui";
 import Library from "./routes/Library";
 import SkillDetail from "./routes/SkillDetail";
 import Matrix from "./routes/Matrix";
@@ -26,7 +28,6 @@ export default function App() {
         const cfg = await readConfig();
         setConfig(cfg);
 
-        // IDE detection and library scan in parallel
         const [ides, skills] = await Promise.all([
           detectIdes(cfg.settings.ide_overrides, cfg.settings.custom_ides ?? []),
           scanLibrary(cfg.settings.library_path),
@@ -34,21 +35,22 @@ export default function App() {
         setDetectedIdes(ides);
         setLibrarySkills(skills);
 
-        // Skills-Manager migration: show once on first launch if SM is found
+        // Skills-Manager migration: prompt once on first launch
         if (!cfg.migration_skipped) {
           const smPath = await checkSkillsManager();
           if (smPath) {
-            const yes = confirm(
-              `Found an existing Skills-Manager installation at:\n${smPath}\n\nImport your skills into the library?`
-            );
+            const yes = await confirm({
+              title: "Existing Skills-Manager found",
+              message: `Import your skills from:\n${smPath}\n\nThis copies SKILL.md folders into your library; nothing is deleted.`,
+              confirmLabel: "Import",
+              cancelLabel: "Skip",
+            });
             if (yes) {
               const count = await importSkillsManager(smPath);
               showToast(`Imported ${count} skill${count !== 1 ? "s" : ""} from Skills-Manager`, "success");
-              // Re-scan library to pick up imported skills
               const updated = await scanLibrary(cfg.settings.library_path);
               setLibrarySkills(updated);
             }
-            // Either way, mark migration as done
             await patchConfig((c) => { c.migration_skipped = true; });
           }
         }
@@ -75,12 +77,15 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <div className="flex h-screen overflow-hidden bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+      <KeyboardHandler />
+      <div className="flex h-screen overflow-hidden bg-app dark:bg-app-dark text-text-body dark:text-text-body-dark">
         <Sidebar />
         <main className="flex-1 overflow-auto">
           <Routes>
             <Route path="/" element={<Navigate to="/library" replace />} />
             <Route path="/library" element={<Library />} />
+            <Route path="/library/:skillPath" element={<SkillDetail />} />
+            {/* Backwards-compat: old /skill/:path links still work */}
             <Route path="/skill/:skillPath" element={<SkillDetail />} />
             <Route path="/matrix" element={<Matrix />} />
             <Route path="/marketplace" element={<Marketplace />} />
@@ -89,6 +94,7 @@ export default function App() {
           </Routes>
         </main>
         <ToastContainer />
+        <DialogHost />
       </div>
     </BrowserRouter>
   );
