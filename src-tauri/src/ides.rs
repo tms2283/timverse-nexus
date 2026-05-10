@@ -40,6 +40,17 @@ pub fn all_adapters() -> Vec<IdeAdapter> {
             skills_subdir: "skills",
         },
         IdeAdapter {
+            id: "gemini-cli",
+            name: "Gemini CLI",
+            // Detects via ~/.gemini/ (shared parent with Antigravity, but distinct subdir).
+            // Skills go into ~/.gemini/skills/ — separate from ~/.gemini/antigravity/skills/.
+            // The .agents/skills/ workspace alias is handled by Project Workspaces.
+            candidate_paths: vec![
+                home.join(".gemini"),
+            ],
+            skills_subdir: "skills",
+        },
+        IdeAdapter {
             id: "claude-code",
             name: "Claude Code",
             candidate_paths: vec![home.join(".claude")],
