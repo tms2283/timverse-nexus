@@ -51,6 +51,15 @@ pub fn all_adapters() -> Vec<IdeAdapter> {
             skills_subdir: "skills",
         },
         IdeAdapter {
+            id: "hermes",
+            name: "Hermes",
+            // NousResearch Hermes (github.com/NousResearch/hermes-agent).
+            // Global skills live in ~/.hermes/skills/
+            // Project-local skills/ are handled by Project Workspaces.
+            candidate_paths: vec![home.join(".hermes")],
+            skills_subdir: "skills",
+        },
+        IdeAdapter {
             id: "claude-code",
             name: "Claude Code",
             candidate_paths: vec![home.join(".claude")],
