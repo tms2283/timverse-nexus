@@ -130,6 +130,10 @@ export const getSourceBrowseUrl = (sourceId: string) =>
   invoke<string | null>("get_source_browse_url", { sourceId });
 export const getSourceType = (sourceId: string) =>
   invoke<string>("get_source_type", { sourceId });
+export const openInAppBrowser = (url: string, title: string) =>
+  invoke<void>("open_in_app_browser", { url, title });
+export const searchMarketplace = (sourceId: string, q: string) =>
+  invoke<MarketplaceSkill[]>("search_marketplace", { sourceId, q });
 export const scanIdeSkills = (ideInstallPath: string, libraryPath: string) =>
   invoke<string[]>("scan_ide_skills", { ideInstallPath, libraryPath });
 export const importFromIde = (ideInstallPath: string, libraryPath: string, skillNames: string[]) =>

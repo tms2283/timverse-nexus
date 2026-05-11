@@ -598,6 +598,65 @@ fn import_from_ide(
     Ok(imported)
 }
 
+/// Open a marketplace URL in an in-app webview window (not the system browser).
+/// Reuses the same window if it already exists — just navigates to the new URL.
+#[tauri::command]
+fn open_in_app_browser(
+    app: tauri::AppHandle,
+    url: String,
+    title: String,
+) -> Result<(), HubError> {
+    use tauri::Manager;
+
+    let parsed: tauri::Url = url.parse()
+        .map_err(|e: <tauri::Url as std::str::FromStr>::Err| HubError::Other(format!("invalid URL: {e}")))?;
+
+    // Reuse existing window if open
+    if let Some(win) = app.get_webview_window("ext-browser") {
+        win.navigate(parsed).map_err(|e| HubError::Other(e.to_string()))?;
+        win.set_title(&title).map_err(|e| HubError::Other(e.to_string()))?;
+        win.set_focus().ok();
+        return Ok(());
+    }
+
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "ext-browser",
+        tauri::WebviewUrl::External(parsed),
+    )
+    .title(&title)
+    .inner_size(1200.0, 800.0)
+    .min_inner_size(900.0, 600.0)
+    .build()
+    .map_err(|e| HubError::Other(e.to_string()))?;
+
+    tracing::info!(url = %url, "opened in-app browser window");
+    Ok(())
+}
+
+/// Search a marketplace source with a custom query string.
+#[tauri::command]
+#[tracing::instrument]
+async fn search_marketplace(source_id: String, q: String) -> Result<Vec<marketplace::MarketplaceSkill>, HubError> {
+    let cfg_path = config::config_path()?;
+    let cfg = config::read_config_from_path(&cfg_path)?;
+    let source_cfg = cfg.marketplace_sources.iter().find(|s| s.id == source_id).cloned()
+        .ok_or_else(|| HubError::NotFound(format!("marketplace source: {source_id}")))?;
+
+    if source_cfg.source_type == "skillsmp" {
+        let src = marketplace::skillsmp::SkillsMpSource {
+            id: source_cfg.id,
+            display_name: source_cfg.name,
+            api_key: source_cfg.api_key,
+        };
+        return src.search(&q, "stars", 50).await;
+    }
+
+    let source = marketplace::build_source(&source_cfg)
+        .ok_or_else(|| HubError::Other(format!("unknown source type: {}", source_cfg.source_type)))?;
+    source.list_skills().await
+}
+
 /// Returns the browse_url for a web-type marketplace source,
 /// so the frontend can open it in the default browser.
 #[tauri::command]
@@ -689,6 +748,8 @@ pub fn run() {
             get_source_type,
             scan_ide_skills,
             import_from_ide,
+            open_in_app_browser,
+            search_marketplace,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

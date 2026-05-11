@@ -34,6 +34,7 @@ gray_matter  = "0.2"
 chrono       = { version = "0.4", features = ["serde"] }
 thiserror    = "1"
 async-trait  = "0.1"
+urlencoding  = "2"
 
 [profile.release]
 panic         = "abort"

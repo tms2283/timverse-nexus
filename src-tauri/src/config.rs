@@ -126,11 +126,11 @@ impl Default for Config {
                 MarketplaceSourceConfig {
                     id: "skillssh".to_string(),
                     name: "skills.sh".to_string(),
-                    source_type: "skillssh".to_string(),
+                    source_type: "web".to_string(),
                     enabled: true,
                     repo: None,
                     branch: None,
-                    browse_url: None,
+                    browse_url: Some("https://skills.sh".to_string()),
                     api_key: None,
                 },
                 MarketplaceSourceConfig {
