@@ -55,10 +55,8 @@ fn mtime_secs(p: &Path) -> Option<i64> {
     Some(d.as_secs() as i64)
 }
 
-/// Read first 80 bytes of SKILL.md to use as a quick "owner" fingerprint
-/// when detecting conflicts. We avoid reading the full file because:
-/// 1. SKILL.md can be large (assets get described in it)
-/// 2. The frontmatter `name:` key is at the very top and is what identifies ownership
+/// Read the first 4 KB of SKILL.md. Used only as a fallback identity signal
+/// when neither copy declares a frontmatter `name:`.
 fn skill_fingerprint(skill_md: &Path) -> Option<String> {
     use std::io::Read;
     let mut f = fs::File::open(skill_md).ok()?;
@@ -68,11 +66,21 @@ fn skill_fingerprint(skill_md: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Two skills "match" if their first chunk of SKILL.md is identical.
-/// We use this to distinguish "outdated install of mine" from "different skill at same path."
-fn fingerprints_match(a: &Path, b: &Path) -> bool {
-    match (skill_fingerprint(a), skill_fingerprint(b)) {
-        (Some(x), Some(y)) => x == y,
+/// Decide whether the SKILL.md at `existing` belongs to the same skill as `incoming`.
+///
+/// Identity is the frontmatter `name:` field, not the file contents: an outdated
+/// install of *your own* skill has different contents by definition, and must be
+/// treated as an update, never as a conflict. Content comparison is only used when
+/// neither file declares a name.
+fn same_skill(incoming: &Path, existing: &Path) -> bool {
+    let name_of = |md: &Path| md.parent().and_then(identify_existing_owner);
+    match (name_of(incoming), name_of(existing)) {
+        (Some(a), Some(b)) => a.trim().eq_ignore_ascii_case(b.trim()),
+        (None, None) => match (skill_fingerprint(incoming), skill_fingerprint(existing)) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        },
+        // One side declares a name and the other doesn't: different provenance.
         _ => false,
     }
 }
@@ -169,7 +177,7 @@ pub fn install_skill_to(
     if dest.exists() && !replace {
         let existing_skill_md = dest.join("SKILL.md");
         if existing_skill_md.exists() {
-            let same = fingerprints_match(&library_skill.join("SKILL.md"), &existing_skill_md);
+            let same = same_skill(&library_skill.join("SKILL.md"), &existing_skill_md);
             if !same {
                 let owner = identify_existing_owner(&dest).unwrap_or_else(|| dest_name.clone());
                 tracing::warn!(dest = %dest.display(), existing = owner, "install conflict");
@@ -342,4 +350,141 @@ pub fn plan_sync(
     }
 
     tasks
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn write_skill(root: &Path, folder: &str, name: &str, body: &str) -> PathBuf {
+        let dir = root.join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\n---\n{body}\n")).unwrap();
+        dir
+    }
+
+    fn set_mtime(path: &Path, secs_ago: u64) {
+        let f = fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(secs_ago)).unwrap();
+    }
+
+    fn install(lib_skill: &Path, ide: &Path) -> InstallOutcome {
+        install_skill_to(lib_skill, ide, None, false).unwrap()
+    }
+
+    #[test]
+    fn missing_then_current_after_install() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = write_skill(&t.path().join("lib"), "review", "review", "v1");
+        let ide = t.path().join("ide");
+        assert_eq!(status_for(&lib, &ide), InstallStatus::Missing);
+        assert!(matches!(install(&lib, &ide), InstallOutcome::Installed));
+        assert_eq!(status_for(&lib, &ide), InstallStatus::Current);
+        assert!(!ide.join(".review.installing").exists(), "temp dir must be cleaned up");
+    }
+
+    #[test]
+    fn edited_library_skill_is_outdated_and_updates_without_conflict() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = write_skill(&t.path().join("lib"), "review", "review", "v1");
+        let ide = t.path().join("ide");
+        install(&lib, &ide);
+        set_mtime(&ide.join("review/SKILL.md"), 3600);
+        fs::write(lib.join("SKILL.md"), "---\nname: review\n---\nv2: rewritten body\n").unwrap();
+
+        assert_eq!(status_for(&lib, &ide), InstallStatus::Outdated);
+        // Regression: this used to return Conflict because contents differed.
+        assert!(matches!(install(&lib, &ide), InstallOutcome::Installed));
+        let installed = fs::read_to_string(ide.join("review/SKILL.md")).unwrap();
+        assert!(installed.contains("v2"));
+    }
+
+    #[test]
+    fn different_skill_at_same_path_is_a_conflict() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = write_skill(&t.path().join("lib"), "review", "review", "mine");
+        let ide = t.path().join("ide");
+        write_skill(&ide, "review", "someone-elses-review", "theirs");
+
+        match install(&lib, &ide) {
+            InstallOutcome::Conflict(info) => assert_eq!(info.existing_owner, "someone-elses-review"),
+            InstallOutcome::Installed => panic!("must not overwrite an unrelated skill"),
+        }
+        let kept = fs::read_to_string(ide.join("review/SKILL.md")).unwrap();
+        assert!(kept.contains("theirs"), "conflict must leave the existing skill untouched");
+    }
+
+    #[test]
+    fn replace_and_rename_resolve_conflicts() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = write_skill(&t.path().join("lib"), "review", "review", "mine");
+        let ide = t.path().join("ide");
+        write_skill(&ide, "review", "other", "theirs");
+
+        let renamed = install_skill_to(&lib, &ide, Some("review-2".into()), false).unwrap();
+        assert!(matches!(renamed, InstallOutcome::Installed));
+        assert!(ide.join("review-2/SKILL.md").exists());
+        assert!(fs::read_to_string(ide.join("review/SKILL.md")).unwrap().contains("theirs"));
+
+        let replaced = install_skill_to(&lib, &ide, None, true).unwrap();
+        assert!(matches!(replaced, InstallOutcome::Installed));
+        assert!(fs::read_to_string(ide.join("review/SKILL.md")).unwrap().contains("mine"));
+    }
+
+    #[test]
+    fn install_rejects_folders_without_skill_md() {
+        let t = tempfile::tempdir().unwrap();
+        let bad = t.path().join("lib/empty");
+        fs::create_dir_all(&bad).unwrap();
+        let err = install_skill_to(&bad, &t.path().join("ide"), None, false).err().unwrap();
+        assert!(matches!(err, HubError::InvalidManifest(_)));
+    }
+
+    #[test]
+    fn disable_enable_round_trip_is_idempotent() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = write_skill(&t.path().join("lib"), "review", "review", "v1");
+        let ide = t.path().join("ide");
+        install(&lib, &ide);
+
+        disable("review", &ide).unwrap();
+        disable("review", &ide).unwrap(); // idempotent
+        assert_eq!(status_for(&lib, &ide), InstallStatus::Disabled);
+
+        enable("review", &ide).unwrap();
+        enable("review", &ide).unwrap(); // idempotent
+        assert_eq!(status_for(&lib, &ide), InstallStatus::Current);
+    }
+
+    #[test]
+    fn disable_refuses_when_both_copies_exist() {
+        let t = tempfile::tempdir().unwrap();
+        let ide = t.path().join("ide");
+        write_skill(&ide, "review", "review", "a");
+        write_skill(&ide, "review.disabled", "review", "b");
+        assert!(disable("review", &ide).is_err());
+        assert!(ide.join("review.disabled/SKILL.md").exists(), "must not clobber the disabled copy");
+    }
+
+    #[test]
+    fn plan_sync_schedules_only_missing_and_outdated() {
+        let t = tempfile::tempdir().unwrap();
+        let lib_root = t.path().join("lib");
+        let current = write_skill(&lib_root, "current", "current", "x");
+        let missing = write_skill(&lib_root, "missing", "missing", "x");
+        let disabled = write_skill(&lib_root, "disabled", "disabled", "x");
+        let ide = t.path().join("ide");
+        install(&current, &ide);
+        install(&disabled, &ide);
+        disable("disabled", &ide).unwrap();
+
+        let ides = vec![("claude-code".to_string(), "Claude Code".to_string(), ide.clone())];
+        let tasks = plan_sync(&[current, missing, disabled], &ides);
+        let names: Vec<_> = tasks.iter().map(|t| t.skill_name.as_str()).collect();
+        assert_eq!(names, vec!["missing"]);
+        assert_eq!(tasks[0].current_status, InstallStatus::Missing);
+    }
 }
