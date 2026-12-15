@@ -25,7 +25,6 @@ dist-ssr
 
 # Tauri / Rust
 src-tauri/target
-src-tauri/Cargo.lock
 src-tauri/gen/schemas
 src-tauri/WixTools
 
@@ -37,3 +36,9 @@ src-tauri/WixTools
 # Python (UI/UX Pro Max skill scripts)
 __pycache__/
 *.pyc
+
+# AI-assistant session state (kept local)
+.claude/
+HANDOFF.md
+MEMORY.md
+CLAUDE.md
